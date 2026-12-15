@@ -1,23 +1,10 @@
 import {
-  ArrowLeftRight,
-  Check,
-  Cpu,
-  ListChecks,
-  Moon,
-  Pencil,
-  Plus,
-  ScanSearch,
-  Settings,
-  ShoppingCart,
-  Sun,
-  Wifi,
-  WifiOff,
-  X,
+  ArrowLeftRight, Check, ChevronDown, FolderOpen, ListChecks, Moon, Pencil,
+  Plus, ScanSearch, Settings, ShoppingCart, Sun, Trash2, Wifi, WifiOff, X,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { PENDING_CONTEXT_ITEM_KEY } from '../background/storageKeys';
-import { SUPPORTED_LOCALES, type Locale } from '../shared/bom';
-import { LOCALE_LABELS, t, type I18nKey } from '../shared/i18n';
+import { t, type I18nKey } from '../shared/i18n';
 import { isExtensionRuntime, sendBackgroundMessage } from './chromeBridge';
 import { BomTab } from './components/BomTab';
 import { BridgeTab } from './components/BridgeTab';
@@ -28,65 +15,61 @@ import { useWorkspaceStore } from './store';
 
 type NavTab = 'bom' | 'capture' | 'cart' | 'bridge' | 'settings';
 
-const NAV_TABS: Array<{ id: NavTab; labelKey: I18nKey; icon: typeof ListChecks }> = [
-  { id: 'bom', labelKey: 'tabBom', icon: ListChecks },
-  { id: 'capture', labelKey: 'tabCapture', icon: ScanSearch },
-  { id: 'cart', labelKey: 'tabCart', icon: ShoppingCart },
-  { id: 'bridge', labelKey: 'tabBridge', icon: ArrowLeftRight },
-  { id: 'settings', labelKey: 'tabSettings', icon: Settings },
+const NAV_TABS: Array<{ id: NavTab; labelKey: I18nKey; icon: typeof ListChecks; panel: typeof BomTab }> = [
+  { id: 'bom', labelKey: 'tabBom', icon: ListChecks, panel: BomTab },
+  { id: 'capture', labelKey: 'tabCapture', icon: ScanSearch, panel: CaptureCompareTab },
+  { id: 'cart', labelKey: 'tabCart', icon: ShoppingCart, panel: CartTab },
+  { id: 'bridge', labelKey: 'tabBridge', icon: ArrowLeftRight, panel: BridgeTab },
+  { id: 'settings', labelKey: 'tabSettings', icon: Settings, panel: SettingsTab },
 ];
 
 export function App() {
   const {
-    hydrated,
-    projects,
-    activeProjectId,
-    settings,
-    apiHealth,
-    notice,
-    hydrate,
-    consumePendingContextItem,
-    selectProject,
-    createProject,
-    renameProject,
-    deleteProject,
-    updateSettings,
-    setApiHealth,
-    setNotice,
+    hydrated, projects, activeProjectId, settings, apiHealth, notice, hydrate, consumePendingContextItem,
+    selectProject, createProject, renameProject, deleteProject, updateSettings, setApiHealth, setNotice,
   } = useWorkspaceStore();
-
   const [tab, setTab] = useState<NavTab>('bom');
-  const [renamingId, setRenamingId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
+  const [projectAction, setProjectAction] = useState<'create' | 'rename' | 'delete'>('create');
+  const [projectDraft, setProjectDraft] = useState('');
+  const [projectDialogOpen, setProjectDialogOpen] = useState(false);
+  const projectDialog = useRef<HTMLDialogElement>(null);
+  const projectMenu = useRef<HTMLDetailsElement>(null);
+  const projectTrigger = useRef<HTMLElement | null>(null);
+  const activeProject = projects.find((project) => project.id === activeProjectId);
+  const loc = settings.locale;
+  const themeLabel = t(loc, settings.theme === 'dark' ? 'switchToLight' : 'switchToDark');
+  const apiLabel = t(loc, apiHealth ? apiHealth.online ? 'apiActive' : 'offline' : 'checkingApi');
+  const projectActionLabel = t(loc, projectAction === 'create' ? 'newProject' : projectAction === 'rename' ? 'renameProject' : 'deleteProject');
+
+  useEffect(() => { void hydrate(); }, [hydrate]);
 
   useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
+    const dialog = projectDialog.current;
+    if (!projectDialogOpen || !dialog || dialog.open) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>(projectAction === 'delete' ? 'button[type="button"]' : 'input')?.focus();
+  }, [projectAction, projectDialogOpen]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = settings.theme;
-    document.documentElement.lang = settings.locale;
-  }, [settings.theme, settings.locale]);
+    document.documentElement.lang = loc;
+  }, [settings.theme, loc]);
 
   useEffect(() => {
     if (!hydrated) return;
+    let current = true;
     void (async () => {
-      const res = await sendBackgroundMessage({
-        type: 'CHECK_API_HEALTH',
-        apiBaseUrl: settings.apiBaseUrl,
-      });
-      if (res.ok && 'health' in res) {
-        setApiHealth(res.health);
-      }
+      const res = await sendBackgroundMessage({ type: 'CHECK_API_HEALTH', apiBaseUrl: settings.apiBaseUrl });
+      if (!current) return;
+      if (res.ok && 'health' in res) setApiHealth(res.health);
+      else if (!res.ok) setApiHealth({ online: false, checkedAt: new Date().toISOString(), error: res.error });
     })();
+    return () => { current = false; };
   }, [hydrated, settings.apiBaseUrl, setApiHealth]);
 
   useEffect(() => {
     if (!isExtensionRuntime() || !chrome.storage?.onChanged) return;
-    const listener = (
-      changes: Record<string, chrome.storage.StorageChange>,
-      areaName: string,
-    ) => {
+    const listener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string) => {
       if (areaName === 'local' && changes[PENDING_CONTEXT_ITEM_KEY]?.newValue) {
         void consumePendingContextItem();
       }
@@ -95,314 +78,166 @@ export function App() {
     return () => chrome.storage.onChanged.removeListener(listener);
   }, [consumePendingContextItem]);
 
-  const startRename = (projectId: string, currentName: string) => {
-    setRenamingId(projectId);
-    setRenameDraft(currentName);
+  const openProjectDialog = (action: typeof projectAction, trigger: HTMLElement) => {
+    projectTrigger.current = trigger;
+    setProjectAction(action);
+    setProjectDraft(action === 'rename' ? activeProject?.name ?? '' : '');
+    if (projectMenu.current) projectMenu.current.open = false;
+    setProjectDialogOpen(true);
   };
 
-  const commitRename = () => {
-    if (renamingId && renameDraft.trim()) {
-      renameProject(renamingId, renameDraft.trim());
-    }
-    setRenamingId(null);
+  const handleTabKeys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const position = NAV_TABS.findIndex(({ id }) => id === tab);
+    const last = NAV_TABS.length - 1;
+    const nextIndex = ({ ArrowLeft: (position + last) % NAV_TABS.length,
+      ArrowRight: (position + 1) % NAV_TABS.length, Home: 0, End: last } as Record<string, number | undefined>)[event.key];
+    if (nextIndex === undefined) return;
+    const next = NAV_TABS[nextIndex]!;
+    event.preventDefault();
+    setTab(next.id);
+    event.currentTarget.querySelector<HTMLButtonElement>(`#tab-${next.id}`)?.focus();
   };
-
-  const toggleTheme = () => {
-    updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' });
-  };
-
-  const activeProject = projects.find((p) => p.id === activeProjectId);
-  const attentionCount =
-    activeProject?.items.filter(
-      (i) => i.bom.status === 'inferred_required' || i.bom.match_confidence === 'ambiguous',
-    ).length ?? 0;
 
   return (
-    <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      <header className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)]">
-        <div className="flex items-center justify-between gap-2 px-3 pt-2.5 pb-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
-              aria-hidden="true"
-            >
-              <Cpu className="h-3.5 w-3.5" />
-            </span>
-            <h1 className="m-0 text-sm font-semibold tracking-tight text-[var(--text-primary)]">
-              bomTR
-            </h1>
-            {isExtensionRuntime() && (
-              <span className="font-mono-tech text-[10px] text-[var(--text-muted)]">
-                v{chrome.runtime.getManifest().version}
-              </span>
-            )}
+    <div className="workspace">
+      <header className="workspace-header">
+        <div className="workspace-brand-bar">
+          <div className="workspace-brand">
+            <img src="./icons/icon-48.png" width={29} height={29} alt="" />
+            <h1>bomTR</h1>
           </div>
-
-          <div className="flex items-center gap-1">
-            <select
-              aria-label={t(settings.locale, 'languageLabel')}
-              value={settings.locale}
-              onChange={(e) => updateSettings({ locale: e.target.value as Locale })}
-              className="wb-input font-mono-tech h-7 px-1.5 text-[10px] font-medium"
-            >
-              {SUPPORTED_LOCALES.map((loc) => (
-                <option key={loc} value={loc}>
-                  {LOCALE_LABELS[loc]}
-                </option>
-              ))}
-            </select>
-
-            <button
-              type="button"
-              onClick={() => setTab('settings')}
-              title={
-                apiHealth?.online
-                  ? `${t(settings.locale, 'apiActive')} (${settings.apiBaseUrl})`
-                  : t(settings.locale, 'offline')
-              }
-              className="inline-flex items-center gap-1 rounded-[var(--radius-sm)] border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors"
-              style={
-                apiHealth?.online
-                  ? {
-                      borderColor: 'var(--status-ok-border)',
-                      backgroundColor: 'var(--status-ok-bg)',
-                      color: 'var(--status-ok)',
-                    }
-                  : {
-                      borderColor: 'var(--status-warn-border)',
-                      backgroundColor: 'var(--status-warn-bg)',
-                      color: 'var(--status-warn)',
-                    }
-              }
-            >
-              {apiHealth?.online ? (
-                <Wifi className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <WifiOff className="h-3 w-3" aria-hidden="true" />
-              )}
-              {apiHealth?.online ? t(settings.locale, 'apiActive') : t(settings.locale, 'offline')}
+          <div className="workspace-utilities">
+            <button type="button" className="workspace-api" data-online={apiHealth?.online}
+              onClick={() => setTab('settings')} title={settings.apiBaseUrl}>
+              {apiHealth?.online ? <Wifi size={15} aria-hidden="true" /> : <WifiOff size={15} aria-hidden="true" />}
+              <span>{apiLabel}</span>
             </button>
-
-            <button
-              type="button"
-              onClick={toggleTheme}
-              aria-label={
-                settings.theme === 'dark'
-                  ? t(settings.locale, 'switchToLight')
-                  : t(settings.locale, 'switchToDark')
-              }
-              title={
-                settings.theme === 'dark'
-                  ? t(settings.locale, 'themeLight')
-                  : t(settings.locale, 'themeDark')
-              }
-              className="wb-btn-ghost inline-flex h-7 w-7 items-center justify-center"
-            >
-              {settings.theme === 'dark' ? (
-                <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
+            <button type="button" className="wb-icon-button" aria-label={themeLabel} title={themeLabel}
+              onClick={() => updateSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })}>
+              {settings.theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
             </button>
           </div>
         </div>
 
-        <div
-          className="flex items-center gap-1 overflow-x-auto px-3 pb-2"
-          aria-label="BOM projeleri"
-        >
-          {projects.map((p) => {
-            const active = p.id === activeProjectId;
-            const isRenaming = renamingId === p.id;
-
-            if (isRenaming) {
-              return (
-                <form
-                  key={p.id}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    commitRename();
-                  }}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--accent)] bg-[var(--bg-input)] px-1.5 py-0.5"
-                >
-                  <input
-                    type="text"
-                    value={renameDraft}
-                    onChange={(e) => setRenameDraft(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') setRenamingId(null);
-                    }}
-                    onBlur={commitRename}
-                    autoFocus
-                    aria-label="Proje adını düzenle"
-                    className="w-28 bg-transparent text-[11px] text-[var(--text-primary)] outline-none"
-                  />
-                  <button
-                    type="submit"
-                    aria-label="Proje adını kaydet"
-                    className="text-[var(--accent)]"
-                  >
-                    <Check className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                </form>
-              );
-            }
-
-            return (
-              <div
-                key={p.id}
-                className="inline-flex shrink-0 items-center rounded-[var(--radius-sm)] border text-[11px] transition-colors"
-                style={
-                  active
-                    ? {
-                        borderColor: 'var(--accent-border)',
-                        backgroundColor: 'var(--accent-soft)',
-                        color: 'var(--text-primary)',
-                      }
-                    : {
-                        borderColor: 'var(--border-subtle)',
-                        backgroundColor: 'var(--bg-canvas)',
-                        color: 'var(--text-secondary)',
-                      }
-                }
-              >
-                <button
-                  type="button"
-                  onClick={() => selectProject(p.id)}
-                  onDoubleClick={() => startRename(p.id, p.name)}
-                  className="inline-flex items-center gap-1.5 px-2 py-1 font-medium whitespace-nowrap"
-                >
-                  <span className="max-w-[120px] truncate">{p.name}</span>
-                  <span className="font-mono-tech tabular-nums text-[10px] text-[var(--text-muted)]">
-                    {p.items.length}
-                  </span>
+        {hydrated && activeProject && (
+          <div className="workspace-project-bar">
+            <div className="workspace-project-select">
+              <FolderOpen size={17} aria-hidden="true" />
+              <select aria-label={t(loc, 'projectsLabel')} value={activeProjectId}
+                onChange={(event) => selectProject(event.target.value)}>
+                {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+              </select>
+              <ChevronDown size={15} aria-hidden="true" />
+            </div>
+            <button type="button" className="wb-icon-button workspace-project-add"
+              aria-label={t(loc, 'newProject')} title={t(loc, 'newProject')}
+              onClick={(event) => openProjectDialog('create', event.currentTarget)}>
+              <Plus size={19} aria-hidden="true" />
+            </button>
+            <details className="workspace-project-menu" ref={projectMenu}
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || !event.currentTarget.open) return;
+                event.currentTarget.open = false;
+                event.currentTarget.querySelector('summary')?.focus();
+              }}>
+              <summary className="wb-icon-button" title={t(loc, 'projectOptions')} aria-label={t(loc, 'projectOptions')}>
+                <span aria-hidden="true">···</span>
+              </summary>
+              <div className="workspace-project-actions">
+                <button type="button" onClick={() => {
+                  const trigger = projectMenu.current?.querySelector('summary');
+                  if (trigger) openProjectDialog('rename', trigger);
+                }}>
+                  <Pencil size={15} aria-hidden="true" /> {t(loc, 'renameProject')}
                 </button>
-                {active && (
-                  <button
-                    type="button"
-                    onClick={() => startRename(p.id, p.name)}
-                    aria-label={`${p.name} projesini yeniden adlandır`}
-                    title="Yeniden adlandır"
-                    className="px-1 py-1 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  >
-                    <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
-                  </button>
-                )}
-                {projects.length > 1 && (
-                  <button
-                    type="button"
-                    onClick={() => deleteProject(p.id)}
-                    aria-label={`${p.name} projesini sil`}
-                    title="Projeyi sil"
-                    className="pr-1.5 py-1 text-[var(--text-muted)] hover:text-[var(--status-err)]"
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                  </button>
-                )}
+                <button type="button" disabled={projects.length < 2} onClick={() => {
+                  const trigger = projectMenu.current?.querySelector('summary');
+                  if (trigger) openProjectDialog('delete', trigger);
+                }}>
+                  <Trash2 size={15} aria-hidden="true" /> {t(loc, 'deleteProject')}
+                </button>
               </div>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => createProject(`BOM #${projects.length + 1}`)}
-            aria-label="Yeni BOM projesi oluştur"
-            title="Yeni BOM projesi"
-            className="wb-btn-ghost inline-flex h-6 w-6 shrink-0 items-center justify-center border border-dashed border-[var(--border-strong)]"
-          >
-            <Plus className="h-3 w-3" aria-hidden="true" />
-          </button>
-        </div>
+            </details>
+          </div>
+        )}
 
-        <nav
-          role="tablist"
-          aria-label="Çalışma alanı sekmeleri"
-          className="grid grid-cols-5 border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)]"
-        >
-          {NAV_TABS.map(({ id, labelKey, icon: Icon }) => {
-            const active = tab === id;
-            const label = t(settings.locale, labelKey);
-            return (
-              <button
-                key={id}
-                id={`tab-${id}`}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                aria-controls={`panel-${id}`}
-                onClick={() => setTab(id)}
-                className="relative flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium whitespace-nowrap transition-colors"
-                style={{
-                  color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                  backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
-                }}
-              >
-                <span className="relative inline-flex items-center">
-                  <Icon
-                    className="h-3.5 w-3.5"
-                    style={{ color: active ? 'var(--accent)' : 'currentColor' }}
-                    aria-hidden="true"
-                  />
-                  {id === 'bom' && attentionCount > 0 && (
-                    <span
-                      className="ml-1 font-mono-tech tabular-nums text-[9px] font-semibold"
-                      style={{ color: 'var(--status-warn)' }}
-                    >
-                      {attentionCount}
-                    </span>
-                  )}
-                </span>
-                <span>{label}</span>
-                {active && (
-                  <span
-                    className="absolute inset-x-2 bottom-0 h-[2px] rounded-full"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            );
-          })}
+        <nav role="tablist" aria-label={t(loc, 'workspaceTabs')} className="workspace-tabs" onKeyDown={handleTabKeys}>
+          {NAV_TABS.map(({ id, labelKey, icon: Icon }) => (
+            <button key={id} id={`tab-${id}`} role="tab" type="button" tabIndex={id === tab ? 0 : -1}
+              aria-selected={id === tab} aria-controls={`panel-${id}`} onClick={() => setTab(id)}>
+              <Icon size={17} aria-hidden="true" />
+              <span>{t(loc, labelKey)}</span>
+            </button>
+          ))}
         </nav>
       </header>
 
-      {notice && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="mx-3 mt-2.5 flex items-center justify-between gap-2 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11px] text-[var(--text-primary)]"
-        >
-          <span className="min-w-0 leading-snug">{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            aria-label="Bildirimi kapat"
-            className="wb-btn-ghost shrink-0 p-0.5"
-          >
-            <X className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      )}
-
-      <main
-        id={`panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`tab-${tab}`}
-        className="flex-1 p-3"
-      >
-        {!hydrated ? (
-          <div className="wb-card p-4 text-xs text-[var(--text-muted)]">
-            {t(settings.locale, 'loadingWorkspace')}
+      <div className="workspace-content">
+        {notice && (
+          <div role="status" className="workspace-notice">
+            <span>{notice}</span>
+            <button type="button" onClick={() => setNotice(null)} aria-label={t(loc, 'dismissNotice')} className="wb-icon-button">
+              <X size={17} aria-hidden="true" />
+            </button>
           </div>
-        ) : (
-          <>
-            {tab === 'bom' && <BomTab />}
-            {tab === 'capture' && <CaptureCompareTab />}
-            {tab === 'cart' && <CartTab />}
-            {tab === 'bridge' && <BridgeTab />}
-            {tab === 'settings' && <SettingsTab />}
-          </>
         )}
-      </main>
+
+        <main>
+          {NAV_TABS.map(({ id, panel: Panel }) => (
+            <section key={id} id={`panel-${id}`} role="tabpanel" aria-labelledby={`tab-${id}`}
+              tabIndex={0} hidden={id !== tab} className={`workspace-panel workspace-panel-${id}`}>
+              {id === tab && (hydrated ? <Panel key={id === 'bom' ? activeProjectId : id} /> : <p role="status">{t(loc, 'loadingWorkspace')}</p>)}
+            </section>
+          ))}
+        </main>
+      </div>
+
+      <dialog ref={projectDialog} className="wb-card workspace-dialog" aria-labelledby="project-dialog-title"
+        onClose={() => {
+          if (projectDialog.current?.open) return;
+          setProjectDialogOpen(false);
+          projectTrigger.current?.focus();
+        }}>
+        <form onSubmit={(event) => {
+          event.preventDefault();
+          const name = projectDraft.trim();
+          if (projectAction !== 'delete' && !name) return;
+          if (projectAction === 'create') {
+            createProject(name);
+            setTab('bom');
+          } else if (projectAction === 'rename') {
+            renameProject(activeProjectId, name);
+          } else {
+            deleteProject(activeProjectId);
+          }
+          setProjectDialogOpen(false);
+          projectDialog.current?.close();
+        }}>
+          <h2 id="project-dialog-title">{projectActionLabel}</h2>
+          {projectAction === 'delete' ? (
+            <p>{t(loc, 'deleteProjectPrompt').replace('{name}', activeProject?.name ?? '')}</p>
+          ) : (
+            <label className="workspace-field">
+              {t(loc, 'projectNamePlaceholder')}
+              <input required type="text" className="wb-input" value={projectDraft}
+                onChange={(event) => setProjectDraft(event.target.value)} />
+            </label>
+          )}
+          <div className="workspace-dialog-actions">
+            <button type="button" className="wb-btn-secondary"
+              onClick={() => projectDialog.current?.close()}>{t(loc, 'cancelQuickAdd')}</button>
+            <button type="submit" className={projectAction === 'delete' ? 'wb-btn-danger' : 'wb-btn-primary'}
+              disabled={projectAction !== 'delete' && !projectDraft.trim()}>
+              {projectAction !== 'delete' && <Check size={16} aria-hidden="true" />}
+              {projectActionLabel}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </div>
   );
 }

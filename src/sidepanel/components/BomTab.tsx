@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -194,18 +193,21 @@ export function BomTab() {
   };
 
   return (
-    <div className="space-y-3">
-      <button
-        ref={quickAddTrigger}
-        type="button"
-        aria-keyshortcuts="Alt+N"
-        title="Alt+N"
-        onClick={() => quickAdd.current?.showModal()}
-        className="wb-btn-primary inline-flex items-center gap-1 px-3 py-2 text-xs"
-      >
-        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-        {t(loc, 'quickAdd')}
-      </button>
+    <div className="bom-view">
+      <div className="bom-heading">
+        <div>
+          <h2>{t(loc, 'bomTitle')}</h2>
+          <div className="bom-summary">
+            {project.items.length} {t(loc, 'itemsUnit')}
+            <span aria-hidden="true">·</span>
+            <span>{lockedCount} {t(loc, 'approvedUnit')}</span>
+          </div>
+        </div>
+        <button ref={quickAddTrigger} type="button" aria-keyshortcuts="Alt+N" title="Alt+N"
+          onClick={() => quickAdd.current?.showModal()} className="wb-btn-primary bom-add">
+          <Plus size={18} aria-hidden="true" /> {t(loc, 'quickAdd')}
+        </button>
+      </div>
       <dialog
         ref={quickAdd}
         aria-labelledby="quick-add-heading"
@@ -213,7 +215,7 @@ export function BomTab() {
           setNewPartName('');
           quickAddTrigger.current?.focus();
         }}
-        className="wb-card fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md p-3 text-[var(--text-primary)] backdrop:bg-black/50"
+        className="wb-card workspace-dialog"
       >
         <form onSubmit={handleQuickAdd} className="space-y-2">
           <h2 id="quick-add-heading" className="text-sm font-semibold">{t(loc, 'quickAdd')}</h2>
@@ -225,9 +227,9 @@ export function BomTab() {
             onChange={(e) => setNewPartName(e.target.value)}
             aria-label={t(loc, 'addPartPlaceholder')}
             placeholder={t(loc, 'addPartPlaceholder')}
-            className="wb-input w-full px-2.5 py-2 text-xs"
+            className="wb-input"
           />
-          <div className="flex justify-end gap-2">
+          <div className="workspace-dialog-actions">
             <button type="button" onClick={() => quickAdd.current?.close()}
               className="wb-btn-secondary px-2 py-1 text-xs">
               {t(loc, 'cancelQuickAdd')}
@@ -239,61 +241,17 @@ export function BomTab() {
         </form>
       </dialog>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-        <div className="flex items-center gap-2 text-[var(--text-muted)]">
-          <span>
-            <strong className="font-mono-tech tabular-nums text-[var(--text-primary)]">
-              {project.items.length}
-            </strong>{' '}
-            {t(loc, 'itemsUnit')}
-          </span>
-          <span aria-hidden="true">/</span>
-          <span>
-            <strong className="font-mono-tech tabular-nums text-[var(--status-ok)]">
-              {lockedCount}
-            </strong>{' '}
-            {t(loc, 'approvedUnit')}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={() => setOnlyAttention((v) => !v)}
-          aria-pressed={onlyAttention}
-          className="inline-flex items-center gap-1.5 rounded-[var(--radius-sm)] border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition-colors"
-          style={
-            onlyAttention
-              ? {
-                  borderColor: 'var(--status-warn-border)',
-                  backgroundColor: 'var(--status-warn-bg)',
-                  color: 'var(--status-warn)',
-                }
-              : {
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--text-secondary)',
-                }
-          }
-        >
-          <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-          {t(loc, 'reviewFilter')} (<span className="font-mono-tech tabular-nums">{attentionCount}</span>)
-        </button>
-      </div>
-
-      {project.items.length > 3 && (
-        <div className="relative">
-          <Filter
-            className="pointer-events-none absolute left-2.5 top-1/2 h-3 w-3 -translate-y-1/2 text-[var(--text-muted)]"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={filterText}
-            onChange={(e) => setFilterText(e.target.value)}
-            aria-label={t(loc, 'filterPlaceholder')}
-            placeholder={t(loc, 'filterPlaceholder')}
-            className="wb-input w-full py-1.5 pl-7 pr-2.5 text-[11px]"
-          />
+      {project.items.length > 0 && (
+        <div className="bom-toolbar">
+          <label className="bom-search">
+            <Search size={16} aria-hidden="true" />
+            <input type="search" value={filterText} onChange={(e) => setFilterText(e.target.value)}
+              aria-label={t(loc, 'filterPlaceholder')} placeholder={t(loc, 'filterPlaceholder')} />
+          </label>
+          <button type="button" onClick={() => setOnlyAttention((v) => !v)}
+            aria-pressed={onlyAttention} className="wb-btn-secondary bom-review">
+            <Filter size={15} aria-hidden="true" /> {t(loc, 'reviewFilter')} <span>{attentionCount}</span>
+          </button>
         </div>
       )}
 
@@ -322,14 +280,9 @@ export function BomTab() {
           return (
             <article
               key={entry.id}
-              className="wb-card p-3 text-xs transition-colors"
-              style={
-                highlighted
-                  ? {
-                      borderColor: 'var(--status-warn-border)',
-                    }
-                  : undefined
-              }
+              className="wb-card bom-row"
+              data-review={highlighted}
+              data-expanded={expanded}
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
@@ -339,16 +292,17 @@ export function BomTab() {
                     data-bom-row
                     aria-keyshortcuts="ArrowUp ArrowDown Home End"
                     aria-expanded={expanded}
-                    className="text-left text-[13px] font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)]"
+                    className="bom-row-title"
                   >
                     {bom.canonical_name}
                   </button>
-                  <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
-                    {t(loc, 'rawPrefix')}: {bom.raw_name}
-                  </div>
+                  {bom.raw_name !== bom.canonical_name && (
+                    <div className="bom-row-source">{bom.raw_name}</div>
+                  )}
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1">
+                <label className="bom-quantity">
+                  <span>{t(loc, 'quantityLabel')}</span>
                   <input
                     type="number"
                     min={1}
@@ -365,20 +319,11 @@ export function BomTab() {
                         updateItemBom(entry.id, { quantity: n });
                       }
                     }}
-                    aria-label={`${bom.canonical_name} adedi`}
+                    aria-label={`${t(loc, 'quantityLabel')} · ${bom.canonical_name}`}
                     title="Adet (boş = null)"
                     className="wb-input font-mono-tech tabular-nums w-12 px-1.5 py-1 text-center text-xs"
                   />
-                  <button
-                    type="button"
-                    onClick={() => removeItem(entry.id)}
-                    aria-label={`${bom.canonical_name} kalemini sil`}
-                    title="Kalemi sil"
-                    className="wb-btn-ghost p-1.5 hover:text-[var(--status-err)]"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
+                </label>
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10px]">
@@ -386,19 +331,19 @@ export function BomTab() {
                   className="font-mono-tech rounded-[var(--radius-sm)] border px-1.5 py-0.5"
                   style={getStatusStyle(bom.status)}
                 >
-                  {bom.status}
+                  {t(loc, bom.status)}
                 </span>
                 <span
                   className="font-mono-tech rounded-[var(--radius-sm)] border px-1.5 py-0.5"
                   style={getConfidenceStyle(bom.match_confidence)}
                 >
-                  {bom.match_confidence}
+                  {t(loc, bom.match_confidence)}
                 </span>
                 <span
                   className="font-mono-tech px-0.5 font-medium"
                   style={{ color: getStockColor(bom.stock_status) }}
                 >
-                  {bom.stock_status}
+                  {t(loc, bom.stock_status)}
                 </span>
                 {entry.selectionLocked && (
                   <span
@@ -439,7 +384,7 @@ export function BomTab() {
                 </div>
               )}
 
-              <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+              <div className="bom-row-actions">
                 <button
                   type="button"
                   disabled={searchingId === entry.id}
@@ -463,7 +408,7 @@ export function BomTab() {
                   type="button"
                   onClick={() => setExpandedId(expanded ? null : entry.id)}
                   aria-expanded={expanded}
-                  className="wb-btn-ghost ml-auto inline-flex items-center gap-0.5 px-1.5 py-1 text-[11px]"
+                  className="wb-btn-ghost bom-details-trigger"
                 >
                   <span>
                     {expanded ? t(loc, 'hide') : `${t(loc, 'details')} (${entry.candidates.length})`}
@@ -477,7 +422,7 @@ export function BomTab() {
               </div>
 
               {expanded && (
-                <div className="mt-3 space-y-2.5 border-t border-[var(--border-subtle)] pt-2.5">
+                <div className="bom-details">
                   <div className="grid grid-cols-3 gap-1.5">
                     <label className="space-y-1">
                       <span className="block text-[10px] text-[var(--text-muted)]">
@@ -492,13 +437,13 @@ export function BomTab() {
                       >
                         {BOM_STATUSES.map((s) => (
                           <option key={s} value={s}>
-                            {s}
+                            {t(loc, s)}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="block text-[10px] text-[var(--text-muted)]">Güven</span>
+                      <span className="block text-[10px] text-[var(--text-muted)]">{t(loc, 'confidenceLabel')}</span>
                       <select
                         value={bom.match_confidence}
                         onChange={(e) =>
@@ -510,13 +455,13 @@ export function BomTab() {
                       >
                         {MATCH_CONFIDENCES.map((c) => (
                           <option key={c} value={c}>
-                            {c}
+                            {t(loc, c)}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="block text-[10px] text-[var(--text-muted)]">Stok</span>
+                      <span className="block text-[10px] text-[var(--text-muted)]">{t(loc, 'stockLabel')}</span>
                       <select
                         value={bom.stock_status}
                         onChange={(e) =>
@@ -528,7 +473,7 @@ export function BomTab() {
                       >
                         {STOCK_STATUSES.map((s) => (
                           <option key={s} value={s}>
-                            {s}
+                            {t(loc, s)}
                           </option>
                         ))}
                       </select>
@@ -536,26 +481,24 @@ export function BomTab() {
                   </div>
 
                   <label className="block space-y-1">
-                    <span className="block text-[10px] text-[var(--text-muted)]">
-                      Teknik Notlar ve Çakışmalar
-                    </span>
+                    <span className="block text-[11px] text-[var(--text-muted)]">{t(loc, 'notesLabel')}</span>
                     <textarea
                       rows={2}
                       value={bom.notes}
                       onChange={(e) => updateItemBom(entry.id, { notes: e.target.value })}
-                      placeholder="Voltaj, kılıf veya pin dizilimi notu ekleyin..."
+                      placeholder={t(loc, 'notesPlaceholder')}
                       className="wb-input w-full p-2 text-[11px]"
                     />
                   </label>
 
                   <div className="font-mono-tech text-[10px] text-[var(--text-muted)]">
-                    Kaynaklar: {bom.source_files.join(', ')}
+                    {t(loc, 'sourcesLabel')}: {bom.source_files.join(', ')}
                   </div>
 
                   {entry.candidates.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="text-[10px] font-medium text-[var(--text-secondary)]">
-                        Aday Kanıtlar (sorgu anına aittir)
+                        {t(loc, 'candidatesTitle')}
                       </div>
                       {entry.candidates.map((cand) => {
                         const isChosen = entry.selectedCandidateId === cand.id;
@@ -590,12 +533,12 @@ export function BomTab() {
                               <span className="font-mono-tech tabular-nums shrink-0 font-semibold text-[var(--text-primary)]">
                                 {cand.unitPrice !== null
                                   ? `${cand.unitPrice.toFixed(2)} ${cand.currency}`
-                                  : 'Fiyat yok'}
+                                  : t(loc, 'noPrice')}
                               </span>
                             </div>
                             <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">
                               <span className="font-mono-tech tabular-nums truncate">
-                                {cand.store} / {cand.stockStatus} /{' '}
+                                {cand.store} · {t(loc, cand.stockStatus)} ·{' '}
                                 {new Date(cand.observedAt).toLocaleTimeString('tr-TR')}
                               </span>
                               <div className="flex shrink-0 gap-1">
@@ -604,7 +547,7 @@ export function BomTab() {
                                   onClick={() => selectCandidate(entry.id, cand.id, false)}
                                   className="wb-btn-secondary px-2 py-0.5 text-[10px]"
                                 >
-                                  Seç
+                                  {t(loc, 'select')}
                                 </button>
                                 <button
                                   type="button"
@@ -618,7 +561,7 @@ export function BomTab() {
                                   }}
                                 >
                                   <CheckCircle2 className="h-2.5 w-2.5" aria-hidden="true" />
-                                  Onayla
+                                  {t(loc, 'approve')}
                                 </button>
                               </div>
                             </div>
@@ -628,6 +571,10 @@ export function BomTab() {
                       })}
                     </div>
                   )}
+                  <button type="button" onClick={() => removeItem(entry.id)}
+                    aria-label={`${t(loc, 'deleteItem')} · ${bom.canonical_name}`} className="wb-btn-ghost bom-remove">
+                    <Trash2 size={15} aria-hidden="true" /> {t(loc, 'deleteItem')}
+                  </button>
                 </div>
               )}
             </article>

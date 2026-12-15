@@ -46,6 +46,25 @@ jobs:
           printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
           printf 'Publishing bomTR v%s\n' "$version"
 
+      - name: Check Chrome Web Store environment variables
+        shell: bash
+        env:
+          CWS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.CWS_WORKLOAD_IDENTITY_PROVIDER }}
+          CWS_SERVICE_ACCOUNT: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
+        run: |
+          missing=()
+          for name in CWS_WORKLOAD_IDENTITY_PROVIDER CWS_SERVICE_ACCOUNT CWS_PUBLISHER_ID CWS_EXTENSION_ID; do
+            if [[ -z "${!name}" ]]; then
+              missing+=("$name")
+            fi
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error title=Chrome Web Store configuration missing::Set these environment variables in Settings > Environments > chrome-web-store: ${missing[*]}. See CHROMEWEBSTORE.md."
+            exit 1
+          fi
+
       - name: Verify and package the selected version
         shell: bash
         env:

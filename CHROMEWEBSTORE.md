@@ -130,14 +130,16 @@ https://atacanymc.github.io/bom-tr/
 
 Run the [Chrome Web Store workflow](.github/workflows/chrome-web-store.yml) from `main`. Leave the version input blank to use the version in `package.json` at the selected commit. You can enter an expected version without the `v` prefix to have the job stop if the versions differ. The job verifies the source, checks the packaged manifest and privacy disclosures, then uploads the ZIP and submits it for review through API v2.
 
-Before the first run, create the store item in the Developer Dashboard and upload its first version there. Enable the Chrome Web Store API in Google Cloud, add your service account to the publisher in the Developer Dashboard, and grant the repository’s `main` workflow permission to impersonate that service account through Workload Identity Federation. Set these variables on the `chrome-web-store` GitHub environment:
+Before the first run, create the store item in the Developer Dashboard and upload its first version there. Enable the Chrome Web Store API in Google Cloud, add your service account to the publisher in the Developer Dashboard, and grant the repository’s `main` workflow permission to impersonate that service account through Workload Identity Federation.
+
+In [Settings → Environments](https://github.com/AtaCanYmc/bom-tr/settings/environments), select `chrome-web-store` and add the following under **Environment variables**. The workflow lists missing variable names before contacting Google Cloud.
 
 | Variable | Value |
 | --- | --- |
-| `CWS_WORKLOAD_IDENTITY_PROVIDER` | Full Google Workload Identity Federation provider resource name |
+| `CWS_WORKLOAD_IDENTITY_PROVIDER` | `projects/PROJECT_NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER` |
 | `CWS_SERVICE_ACCOUNT` | Email of the linked service account |
 | `CWS_PUBLISHER_ID` | Publisher ID from the Developer Dashboard |
-| `CWS_EXTENSION_ID` | ID of the existing extension |
+| `CWS_EXTENSION_ID` | `mllknkaempcjocdjibelcjohjadnffep` for bomTR |
 
 The workflow uses a short-lived access token scoped to the Chrome Web Store. An accepted submission appears in the Developer Dashboard, where you can follow the review status. Run `make release-dry` to verify and package locally.
 

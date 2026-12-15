@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.6](https://github.com/AtaCanYmc/bom-tr/compare/v0.1.5...v0.1.6) (2026-12-15)
+
+
+### Features
+
+* add environment variable checks for Chrome Web Store workflow; update documentation for clarity ([4226a44](https://github.com/AtaCanYmc/bom-tr/commit/4226a449124655fd225227d880e23bc5bd98f192))
+* enhance Chrome Web Store workflow to allow optional version input; update documentation for clarity ([a14dee5](https://github.com/AtaCanYmc/bom-tr/commit/a14dee50aac07a980477ebd2c630e35c1706e8e4))
+
 ## [0.1.5](https://github.com/AtaCanYmc/bom-tr/compare/v0.1.4...v0.1.5) (2026-12-15)
 
 

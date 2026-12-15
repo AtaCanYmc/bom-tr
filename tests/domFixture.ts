@@ -10,10 +10,11 @@ interface FakeEl {
 
 function parseAttrs(raw: string): Record<string, string> {
   const attrs: Record<string, string> = {};
-  const re = /([a-zA-Z0-9_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+  const re = /([a-zA-Z0-9_-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(raw)) !== null) {
-    attrs[m[1]!.toLowerCase()] = m[2] ?? m[3] ?? '';
+    const key = m[1]!.toLowerCase();
+    attrs[key] = m[2] ?? m[3] ?? m[4] ?? '';
   }
   return attrs;
 }

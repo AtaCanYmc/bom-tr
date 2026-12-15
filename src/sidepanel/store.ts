@@ -1,5 +1,9 @@
 import { create } from 'zustand';
-import { PENDING_CONTEXT_ITEM_KEY, STORAGE_STATE_KEY } from '../background/storageKeys';
+import {
+  PENDING_CONTEXT_ITEM_KEY,
+  STORAGE_BACKUP_KEY,
+  STORAGE_STATE_KEY,
+} from '../background/storageKeys';
 import {
   DEFAULT_SETTINGS,
   createEmptyBomItem,
@@ -13,13 +17,15 @@ import {
   type PageCaptureResult,
   type WorkspaceBomItem,
 } from '../shared/bom';
+import {
+  CURRENT_WORKSPACE_SCHEMA_VERSION,
+  createPersistenceQueue,
+  migrateWorkspace,
+  parseWorkspaceBackup,
+  serializeWorkspaceBackup,
+  type PersistedWorkspace,
+} from '../shared/workspaceStorage';
 import { sendBackgroundMessage, storageGet, storageRemove, storageSet } from './chromeBridge';
-
-interface PersistedWorkspace {
-  projects: BomProject[];
-  activeProjectId: string;
-  settings: ExtensionSettings;
-}
 
 interface PendingContextPayload {
   id: string;
@@ -63,6 +69,8 @@ export interface WorkspaceState {
   removeItem: (itemId: string) => void;
   attachCandidates: (itemId: string, candidates: CandidateEvidence[]) => void;
   selectCandidate: (itemId: string, candidateId: string, approveLock: boolean) => void;
+  exportWorkspaceBackup: () => string;
+  restoreWorkspaceBackup: (rawJson: string) => { ok: boolean; error?: string };
 }
 
 function wrapBomItem(bom: BomItem, candidates: CandidateEvidence[] = []): WorkspaceBomItem {
@@ -86,13 +94,30 @@ function createInitialProject(): BomProject {
   };
 }
 
-function persistAndSyncBadge(state: Pick<WorkspaceState, 'projects' | 'activeProjectId' | 'settings'>): void {
+let onPersistError: ((err: unknown) => void) | null = null;
+
+const persistenceQueue = createPersistenceQueue<PersistedWorkspace>(
+  async (payload) => {
+    await storageSet(STORAGE_STATE_KEY, payload);
+    // Keep a rolling last-known-good backup for automatic corruption recovery.
+    await storageSet(STORAGE_BACKUP_KEY, payload);
+  },
+  (err) => {
+    onPersistError?.(err);
+  },
+);
+
+function persistAndSyncBadge(
+  state: Pick<WorkspaceState, 'projects' | 'activeProjectId' | 'settings'>,
+): void {
   const payload: PersistedWorkspace = {
+    schemaVersion: CURRENT_WORKSPACE_SCHEMA_VERSION,
+    updatedAt: new Date().toISOString(),
     projects: state.projects,
     activeProjectId: state.activeProjectId,
     settings: state.settings,
   };
-  void storageSet(STORAGE_STATE_KEY, payload);
+  void persistenceQueue.enqueue(payload);
 
   const active = state.projects.find((p) => p.id === state.activeProjectId);
   if (active) {
@@ -118,20 +143,49 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   notice: null,
 
   hydrate: async () => {
-    const saved = await storageGet<PersistedWorkspace>(STORAGE_STATE_KEY);
-    if (saved && Array.isArray(saved.projects) && saved.projects.length > 0) {
-      const validActive = saved.projects.some((p) => p.id === saved.activeProjectId)
-        ? saved.activeProjectId
-        : saved.projects[0]!.id;
-      set({
-        hydrated: true,
-        projects: saved.projects,
-        activeProjectId: validActive,
-        settings: { ...DEFAULT_SETTINGS, ...(saved.settings ?? {}) },
-      });
-    } else {
-      set({ hydrated: true });
+    onPersistError = (err) => {
+      const msg = err instanceof Error ? err.message : 'Bilinmeyen depolama hatası';
+      set({ notice: `Çalışma alanı kaydedilemedi: ${msg}` });
+    };
+
+    try {
+      const saved = await storageGet<unknown>(STORAGE_STATE_KEY);
+      if (saved !== null) {
+        const primary = migrateWorkspace(saved);
+        if (primary.ok) {
+          set({
+            hydrated: true,
+            projects: primary.workspace.projects,
+            activeProjectId: primary.workspace.activeProjectId,
+            settings: primary.workspace.settings,
+          });
+        } else {
+          // Attempt automatic recovery from last-known-good backup.
+          const backupRaw = await storageGet<unknown>(STORAGE_BACKUP_KEY);
+          const recovered = backupRaw !== null ? migrateWorkspace(backupRaw) : null;
+          if (recovered?.ok) {
+            set({
+              hydrated: true,
+              projects: recovered.workspace.projects,
+              activeProjectId: recovered.workspace.activeProjectId,
+              settings: recovered.workspace.settings,
+              notice: 'Bozuk depolama kaydı algılandı; son sağlam yedekten otomatik kurtarıldı.',
+            });
+          } else {
+            set({
+              hydrated: true,
+              notice: `Depolama kaydı okunamadı (${primary.error}); varsayılan çalışma alanı açıldı.`,
+            });
+          }
+        }
+      } else {
+        set({ hydrated: true });
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Depolama erişim hatası';
+      set({ hydrated: true, notice: `Depolama yüklenemedi: ${msg}` });
     }
+
     await get().consumePendingContextItem();
     const { projects, activeProjectId, settings } = get();
     persistAndSyncBadge({ projects, activeProjectId, settings });
@@ -255,6 +309,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
             formattedPrice: capture.formattedPrice ?? undefined,
             url: capture.url,
             stockStatus: capture.stockStatus,
+            stockEvidence: capture.stockEvidence,
             sku: capture.sku ?? undefined,
             observedAt: capture.observedAt,
             source: 'dom-capture',
@@ -398,5 +453,28 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       persistAndSyncBadge({ projects, activeProjectId: state.activeProjectId, settings: state.settings });
       return { projects };
     });
+  },
+
+  exportWorkspaceBackup: () => {
+    const { projects, activeProjectId, settings } = get();
+    return serializeWorkspaceBackup({ projects, activeProjectId, settings });
+  },
+
+  restoreWorkspaceBackup: (rawJson) => {
+    const parsed = parseWorkspaceBackup(rawJson);
+    if (!parsed.ok) {
+      set({ notice: parsed.error });
+      return { ok: false, error: parsed.error };
+    }
+    const { projects, activeProjectId, settings } = parsed.workspace;
+    set({
+      projects,
+      activeProjectId,
+      settings,
+      lastOptimization: null,
+      notice: `${projects.length} proje yedekten geri yüklendi.`,
+    });
+    persistAndSyncBadge({ projects, activeProjectId, settings });
+    return { ok: true };
   },
 }));

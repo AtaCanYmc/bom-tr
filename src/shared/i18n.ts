@@ -130,6 +130,10 @@ const TR = {
   languageLabel: 'Dil',
   offlineSearchTitle: 'Offline 6 Mağaza Arama (?q=...)',
   openSixTabs: '6 Sekme Aç',
+  backupTitle: 'Yedekleme ve Geri Yükleme',
+  backupDesc: 'Tüm projeleri, aday kanıtları ve ayarları JSON olarak dışa aktarın veya geri yükleyin.',
+  downloadBackup: 'Yedeği İndir (.json)',
+  restoreBackup: 'Yedekten Geri Yükle',
   privacyNote: "Gizlilik sınırı: Yalnızca parça arama terimleri ve BOM adetleri API'ye gönderilir. Proje dosyaları veya kimlik bilgileri gönderilmez.",
 } as const;
 
@@ -251,6 +255,10 @@ const EN: Record<I18nKey, string> = {
   languageLabel: 'Language',
   offlineSearchTitle: 'Offline 6-Store Search (?q=...)',
   openSixTabs: 'Open 6 Tabs',
+  backupTitle: 'Backup & Restore',
+  backupDesc: 'Export or restore all projects, candidate evidence, and settings as JSON.',
+  downloadBackup: 'Download Backup (.json)',
+  restoreBackup: 'Restore Backup',
   privacyNote: 'Privacy boundary: Only component search queries and quantities are sent to the API. Project files and credentials never leave the browser.',
 };
 
@@ -370,6 +378,10 @@ const FR: Record<I18nKey, string> = {
   languageLabel: 'Langue',
   offlineSearchTitle: 'Recherche hors ligne 6 boutiques (?q=...)',
   openSixTabs: 'Ouvrir 6 onglets',
+  backupTitle: 'Sauvegarde et restauration',
+  backupDesc: 'Exporter ou restaurer tous les projets, candidats et paramètres en JSON.',
+  downloadBackup: 'Télécharger (.json)',
+  restoreBackup: 'Restaurer',
   privacyNote: 'Confidentialité : seuls les termes de recherche et quantités sont envoyés à l API.',
 };
 
@@ -489,6 +501,10 @@ const DE: Record<I18nKey, string> = {
   languageLabel: 'Sprache',
   offlineSearchTitle: 'Offline 6-Shop Suche (?q=...)',
   openSixTabs: '6 Tabs öffnen',
+  backupTitle: 'Sicherung & Wiederherstellung',
+  backupDesc: 'Alle Projekte, Kandidaten und Einstellungen als JSON exportieren oder wiederherstellen.',
+  downloadBackup: 'Sicherung laden (.json)',
+  restoreBackup: 'Wiederherstellen',
   privacyNote: 'Datenschutz: Nur Suchbegriffe und Mengen gehen an die API. Projektdateien bleiben lokal.',
 };
 
@@ -608,6 +624,10 @@ const ES: Record<I18nKey, string> = {
   languageLabel: 'Idioma',
   offlineSearchTitle: 'Búsqueda offline 6 tiendas (?q=...)',
   openSixTabs: 'Abrir 6 pestañas',
+  backupTitle: 'Copia de seguridad y restauración',
+  backupDesc: 'Exporta o restaura todos los proyectos, candidatos y ajustes en JSON.',
+  downloadBackup: 'Descargar (.json)',
+  restoreBackup: 'Restaurar',
   privacyNote: 'Privacidad: solo se envían términos de búsqueda y cantidades a la API.',
 };
 

@@ -1,4 +1,4 @@
-import type { PageCaptureResult, StockStatus } from '../shared/bom';
+import type { PageCaptureResult, StockEvidence, StockStatus } from '../shared/bom';
 import { STORES, type StoreId } from '../shared/stores.ts';
 import { inferStockFromText, parseTurkishPrice, readJsonLdProduct } from './parser.ts';
 
@@ -67,6 +67,30 @@ function firstSelectorText(doc: Document, selectors: string[]): string | null {
   return null;
 }
 
+function isElementDisabled(el: Element): boolean {
+  if (el.getAttribute('disabled') !== null) return true;
+  if (el.getAttribute('aria-disabled')?.toLowerCase() === 'true') return true;
+  const cls = el.getAttribute('class') ?? '';
+  return /\b(?:disabled|is-disabled|btn-disabled)\b/i.test(cls);
+}
+
+function readDomStockSignal(
+  doc: Document,
+  selectors: string[],
+): { text: string | null; disabled: boolean; selector: string | null } {
+  for (const selector of selectors) {
+    const el = doc.querySelector(selector);
+    if (!el) continue;
+    const disabled = isElementDisabled(el);
+    const contentAttr = el.getAttribute('content');
+    const text = (contentAttr ?? el.textContent ?? '').replace(/\s+/g, ' ').trim() || null;
+    if (disabled || text) {
+      return { text, disabled, selector };
+    }
+  }
+  return { text: null, disabled: false, selector: null };
+}
+
 export function extractStoreProduct(
   doc: Document,
   url: string,
@@ -88,17 +112,50 @@ export function extractStoreProduct(
     doc.querySelector('meta[property="product:price:amount"]')?.getAttribute('content')?.trim() ??
     null;
 
-  const price = ld?.price ?? parseTurkishPrice(rawPriceText);
+  const domPrice = parseTurkishPrice(rawPriceText);
+  const price = ld?.price ?? domPrice;
+  const priceConflict =
+    ld?.price !== null &&
+    ld?.price !== undefined &&
+    domPrice !== null &&
+    Math.abs(ld.price - domPrice) / Math.max(ld.price, domPrice) > 0.01
+      ? `JSON-LD (${ld.price.toFixed(2)}) ≠ DOM (${domPrice.toFixed(2)})`
+      : undefined;
+
   const currency =
     ld?.currency ??
     doc.querySelector('meta[property="product:price:currency"]')?.getAttribute('content')?.trim() ??
     'TRY';
 
-  const stockSignal = firstSelectorText(doc, adapter.stockSelectors);
-  const stockStatus: StockStatus =
-    ld?.stockStatus && ld.stockStatus !== 'unknown'
-      ? ld.stockStatus
-      : inferStockFromText(stockSignal);
+  const domStock = readDomStockSignal(doc, adapter.stockSelectors);
+  let stockEvidence: StockEvidence;
+  if (ld?.stockStatus && ld.stockStatus !== 'unknown') {
+    stockEvidence = {
+      status: ld.stockStatus,
+      source: 'json-ld',
+      confidence: 'verified',
+      signal: ld.availabilitySignal ?? undefined,
+      observedAt,
+    };
+  } else if (domStock.disabled) {
+    stockEvidence = {
+      status: 'out_of_stock',
+      source: 'dom-control',
+      confidence: 'verified',
+      signal: `${domStock.selector ?? 'control'}[disabled]`,
+      observedAt,
+    };
+  } else {
+    const inferred: StockStatus = inferStockFromText(domStock.text);
+    stockEvidence = {
+      status: inferred,
+      source: inferred === 'unknown' ? 'unknown' : 'dom-text',
+      confidence: inferred === 'unknown' ? 'unknown' : 'inferred',
+      signal: domStock.text ?? undefined,
+      observedAt,
+    };
+  }
+  const stockStatus: StockStatus = stockEvidence.status;
 
   const sku = ld?.sku ?? firstSelectorText(doc, adapter.skuSelectors);
 
@@ -106,6 +163,14 @@ export function extractStoreProduct(
   if (!title) missingFields.push('title');
   if (price === null) missingFields.push('price');
   if (stockStatus === 'unknown') missingFields.push('stockStatus');
+
+  const warnings: string[] = [];
+  if (missingFields.length > 0) {
+    warnings.push(`Eksik alanlar (${missingFields.join(', ')}); ürün sayfasında olduğundan emin olun.`);
+  }
+  if (priceConflict) {
+    warnings.push(`Fiyat çelişkisi algılandı: ${priceConflict}.`);
+  }
 
   return {
     supported: true,
@@ -117,13 +182,12 @@ export function extractStoreProduct(
     currency,
     formattedPrice: price !== null ? `${price.toFixed(2)} ${currency}` : rawPriceText,
     stockStatus,
+    stockEvidence,
+    priceConflict,
     sku,
     observedAt,
     partial: missingFields.length > 0,
     missingFields,
-    warning:
-      missingFields.length > 0
-        ? `Eksik alanlar (${missingFields.join(', ')}); ürün sayfasında olduğundan emin olun.`
-        : undefined,
+    warning: warnings.length > 0 ? warnings.join(' ') : undefined,
   };
 }

@@ -1,15 +1,18 @@
-import type {
-  ApiHealthStatus,
-  CandidateEvidence,
-  CartOptimizationResult,
-  CartScenario,
-  StockStatus,
-  StoreCartBreakdown,
-} from '../shared/bom';
+import {
+  STOCK_STATUSES,
+  type ApiHealthStatus,
+  type CandidateEvidence,
+  type CartOptimizationResult,
+  type CartScenario,
+  type StockEvidence,
+  type StockStatus,
+  type StoreCartBreakdown,
+} from '../shared/bom.ts';
 import { STORES, normalizeStoreId, sanitizeHttpUrl } from '../shared/stores.ts';
 
 const REQUEST_TIMEOUT_MS = 12_000;
 const HEALTH_TIMEOUT_MS = 4_000;
+const MAX_REASONABLE_PRICE = 10_000_000;
 
 export function normalizeBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().replace(/\/+$/, '');
@@ -24,7 +27,7 @@ async function fetchJsonWithTimeout(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-): Promise<{ status: number; data: unknown }> {
+): Promise<{ status: number; data: unknown; jsonValid: boolean }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -39,42 +42,111 @@ async function fetchJsonWithTimeout(
     });
     const text = await response.text();
     let data: unknown = null;
+    let jsonValid = true;
     if (text) {
       try {
         data = JSON.parse(text);
       } catch {
         data = { raw: text };
+        jsonValid = false;
       }
     }
-    return { status: response.status, data };
+    return { status: response.status, data, jsonValid };
   } finally {
     clearTimeout(timer);
   }
 }
 
-function mapProductToCandidate(raw: Record<string, unknown>, observedAt: string): CandidateEvidence | null {
+function parseIsoTimestamp(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+export function extractSearchProductList(data: unknown): Record<string, unknown>[] {
+  let rawList: unknown;
+  if (Array.isArray(data)) {
+    rawList = data;
+  } else if (typeof data === 'object' && data !== null) {
+    const payload = data as Record<string, unknown>;
+    if (Array.isArray(payload.products)) {
+      rawList = payload.products;
+    } else if (Array.isArray(payload.results)) {
+      rawList = payload.results;
+    } else {
+      throw new Error('Arama API geçersiz yanıt şeması döndürdü (products/results dizisi eksik).');
+    }
+  } else {
+    throw new Error('Arama API geçersiz JSON yanıtı döndürdü.');
+  }
+
+  return (rawList as unknown[]).filter(
+    (item): item is Record<string, unknown> => typeof item === 'object' && item !== null && !Array.isArray(item),
+  );
+}
+
+export function mapProductToCandidate(
+  raw: Record<string, unknown>,
+  fetchedAt: string,
+): CandidateEvidence | null {
   const title = typeof raw.title === 'string' ? raw.title.trim() : '';
   const url = typeof raw.url === 'string' ? sanitizeHttpUrl(raw.url) : null;
   if (!title || !url) return null;
 
-  const storeRaw = typeof raw.store === 'string' ? raw.store : 'unknown';
-  const normalizedStore = normalizeStoreId(storeRaw) ?? storeRaw;
+  const storeRaw = typeof raw.store === 'string' ? raw.store.trim() : '';
+  const normalizedStore = storeRaw ? (normalizeStoreId(storeRaw) ?? storeRaw) : 'unknown';
+
   const price =
-    typeof raw.price === 'number' && Number.isFinite(raw.price) ? raw.price : null;
-  const stockStatus: StockStatus =
-    typeof raw.in_stock === 'boolean' ? (raw.in_stock ? 'in_stock' : 'out_of_stock') : 'unknown';
+    typeof raw.price === 'number' &&
+    Number.isFinite(raw.price) &&
+    raw.price > 0 &&
+    raw.price < MAX_REASONABLE_PRICE
+      ? raw.price
+      : null;
+
+  const serverObservedAt =
+    parseIsoTimestamp(raw.observed_at) ??
+    parseIsoTimestamp(raw.observedAt) ??
+    parseIsoTimestamp(raw.scraped_at) ??
+    parseIsoTimestamp(raw.updated_at);
+  const observedAt = serverObservedAt ?? fetchedAt;
+
+  let stockStatus: StockStatus = 'unknown';
+  let stockConfidence: StockEvidence['confidence'] = 'unknown';
+  if (typeof raw.in_stock === 'boolean') {
+    stockStatus = raw.in_stock ? 'in_stock' : 'out_of_stock';
+    stockConfidence = 'verified';
+  } else if (
+    typeof raw.stock_status === 'string' &&
+    (STOCK_STATUSES as readonly string[]).includes(raw.stock_status)
+  ) {
+    stockStatus = raw.stock_status as StockStatus;
+    stockConfidence = stockStatus === 'unknown' ? 'unknown' : 'verified';
+  }
+
+  const currencyRaw = typeof raw.currency === 'string' ? raw.currency.trim().toUpperCase() : '';
+  const currency = /^[A-Z]{2,5}$/.test(currencyRaw) ? currencyRaw : 'TRY';
 
   return {
     id: `${normalizedStore}:${url}`,
     store: normalizedStore,
     title,
     unitPrice: price,
-    currency: typeof raw.currency === 'string' ? raw.currency : 'TRY',
+    currency,
     formattedPrice: typeof raw.formatted_price === 'string' ? raw.formatted_price : undefined,
     url,
     stockStatus,
-    sku: typeof raw.sku === 'string' ? raw.sku : undefined,
+    stockEvidence: {
+      status: stockStatus,
+      source: 'robo-api',
+      confidence: stockConfidence,
+      observedAt,
+    },
+    sku: typeof raw.sku === 'string' ? raw.sku.trim() || undefined : undefined,
     observedAt,
+    fetchedAt,
     source: 'robo-api',
     verifiedByUser: false,
   };
@@ -85,13 +157,16 @@ export async function checkApiHealth(apiBaseUrl: string): Promise<ApiHealthStatu
   try {
     const base = normalizeBaseUrl(apiBaseUrl);
     for (const path of ['/api/v1/health', '/health']) {
-      const { status, data } = await fetchJsonWithTimeout(
+      const { status, data, jsonValid } = await fetchJsonWithTimeout(
         `${base}${path}`,
         { method: 'GET' },
         HEALTH_TIMEOUT_MS,
       );
       if (status >= 200 && status < 300) {
-        const obj = (data ?? {}) as Record<string, unknown>;
+        if (!jsonValid || typeof data !== 'object' || data === null) {
+          return { online: false, checkedAt, error: 'Sağlık ucu geçersiz JSON yanıtı döndürdü.' };
+        }
+        const obj = data as Record<string, unknown>;
         return {
           online: true,
           version: typeof obj.version === 'string' ? obj.version : undefined,
@@ -120,7 +195,7 @@ export async function searchComponent(
   }
 
   const base = normalizeBaseUrl(apiBaseUrl);
-  const observedAt = new Date().toISOString();
+  const fetchedAt = new Date().toISOString();
 
   // Primary endpoint in robo-market-search >=1.10; falls back to GET /api/v1/search?q=.
   let res = await fetchJsonWithTimeout(
@@ -149,22 +224,16 @@ export async function searchComponent(
   if (res.status < 200 || res.status >= 300) {
     throw new Error(`Arama API hatası (HTTP ${res.status})`);
   }
+  if (!res.jsonValid) {
+    throw new Error('Arama API geçerli JSON yanıtı döndürmedi.');
+  }
 
-  const payload = (res.data ?? {}) as Record<string, unknown>;
-  const rawList = Array.isArray(payload.products)
-    ? payload.products
-    : Array.isArray(payload.results)
-      ? payload.results
-      : Array.isArray(res.data)
-        ? res.data
-        : [];
-
+  const rawList = extractSearchProductList(res.data);
   const candidates = rawList
-    .filter((item): item is Record<string, unknown> => typeof item === 'object' && item !== null)
-    .map((item) => mapProductToCandidate(item, observedAt))
+    .map((item) => mapProductToCandidate(item, fetchedAt))
     .filter((item): item is CandidateEvidence => item !== null);
 
-  return { candidates, observedAt };
+  return { candidates, observedAt: fetchedAt };
 }
 
 export interface CartPricingOverrides {
@@ -377,7 +446,7 @@ export async function optimizeCart(
         },
         REQUEST_TIMEOUT_MS,
       );
-      if (res.status >= 200 && res.status < 300) {
+      if (res.status >= 200 && res.status < 300 && res.jsonValid) {
         apiReachable = true;
         const body = (res.data ?? {}) as Record<string, unknown>;
         const details = (body.details ?? {}) as Record<string, unknown>;
@@ -405,7 +474,7 @@ export async function optimizeCart(
       },
       REQUEST_TIMEOUT_MS,
     );
-    if (batchRes.status >= 200 && batchRes.status < 300) {
+    if (batchRes.status >= 200 && batchRes.status < 300 && batchRes.jsonValid) {
       apiReachable = true;
       const body = (batchRes.data ?? {}) as Record<string, unknown>;
       const resultsMap = (body.results ?? {}) as Record<string, unknown>;

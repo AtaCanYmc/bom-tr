@@ -23,6 +23,24 @@ export const STOCK_STATUSES = [
 ] as const;
 export type StockStatus = (typeof STOCK_STATUSES)[number];
 
+export type StockSource =
+  | 'json-ld'
+  | 'dom-control'
+  | 'dom-text'
+  | 'robo-api'
+  | 'manual'
+  | 'unknown';
+
+export type StockConfidence = 'verified' | 'inferred' | 'unknown';
+
+export interface StockEvidence {
+  status: StockStatus;
+  source: StockSource;
+  confidence: StockConfidence;
+  signal?: string;
+  observedAt: string;
+}
+
 // Exact 10-field contract defined by bom-sourcing/schemas/bom-output.schema.json.
 export interface BomItem {
   raw_name: string;
@@ -59,8 +77,10 @@ export interface CandidateEvidence {
   formattedPrice?: string;
   url: string;
   stockStatus: StockStatus;
+  stockEvidence?: StockEvidence;
   sku?: string;
   observedAt: string;
+  fetchedAt?: string;
   source: 'robo-api' | 'dom-capture' | 'manual';
   verifiedByUser: boolean;
 }
@@ -116,6 +136,8 @@ export interface PageCaptureResult {
   currency: string;
   formattedPrice: string | null;
   stockStatus: StockStatus;
+  stockEvidence?: StockEvidence;
+  priceConflict?: string;
   sku: string | null;
   observedAt: string;
   partial: boolean;

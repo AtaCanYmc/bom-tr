@@ -104,29 +104,30 @@ bom-tr/
 ├── src/
 │   ├── background/
 │   │   ├── index.ts          # Service worker, context menu, badge, staggered tabs
-│   │   ├── roboApi.ts        # robo-api HTTP client and single vs split cart calculator
-│   │   └── storageKeys.ts    # chrome.storage.local key constants
+│   │   ├── roboApi.ts        # robo-api HTTP client, runtime validation, and single vs split cart calculator
+│   │   └── storageKeys.ts    # chrome.storage.local key constants (primary + rolling backup)
 │   ├── content/
-│   │   ├── adapters.ts       # Isolated DOM adapters for 6 Turkish stores
+│   │   ├── adapters.ts       # Isolated DOM adapters for 6 Turkish stores with stock evidence and price conflict checks
 │   │   ├── index.ts          # Content script message handler
-│   │   └── parser.ts         # JSON-LD reader, Turkish price parser, stock classifier
+│   │   └── parser.ts         # JSON-LD reader (URI/AggregateOffer), Turkish price parser, stock classifier
 │   ├── shared/
-│   │   ├── bom.ts            # 10-field BomItem contract, candidate evidence, project types
+│   │   ├── bom.ts            # 10-field BomItem contract, StockEvidence, candidate evidence, project types
 │   │   ├── exporters.ts      # Pure 10-field JSON, Markdown, CSV, and KiCad/EasyEDA CSV codecs
 │   │   ├── i18n.ts           # TR, EN, FR, DE, ES localization dictionary
 │   │   ├── messages.ts       # Typed extension message contracts
 │   │   ├── stores.ts         # 6 store definitions, shipping defaults, URL sanitizer, ?q= URLs
-│   │   └── validator.ts      # Runtime 10-field bom-sourcing JSON validator
+│   │   ├── validator.ts      # Runtime 10-field bom-sourcing JSON validator
+│   │   └── workspaceStorage.ts # Versioned storage (v2) migrations, serialized write queue, and JSON backup/restore
 │   └── sidepanel/
 │       ├── components/       # BomTab, CaptureCompareTab, CartTab, BridgeTab, SettingsTab
 │       ├── App.tsx           # Side panel shell and multi-project tabs
 │       ├── chromeBridge.ts   # Typed chrome.* runtime, storage, and origin permission wrapper
 │       ├── index.css         # Tailwind CSS entry
 │       ├── main.tsx          # React 19 entry point
-│       └── store.ts          # Zustand state persisted to chrome.storage.local
+│       └── store.ts          # Zustand state with queued persistence and automatic backup recovery
 ├── tests/
 │   ├── fixtures/             # Saved HTML snapshots for all 6 Turkish electronics stores
-│   ├── bom.test.ts           # Schema, KiCad/EasyEDA CSV, adapter, security, and cart tests
+│   ├── bom.test.ts           # Schema, price/JSON-LD, stock evidence, migration, backup, API, and cart tests
 │   └── domFixture.ts         # Zero-dependency HTML DOM query shim for Node tests
 ├── .editorconfig
 ├── .gitattributes

@@ -1,5 +1,5 @@
-import { Activity, ExternalLink, Moon, Sun, Wifi, WifiOff } from 'lucide-react';
-import { useState } from 'react';
+import { Activity, Download, ExternalLink, Moon, Sun, Upload, Wifi, WifiOff } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { SUPPORTED_LOCALES, type Locale } from '../../shared/bom';
 import { LOCALE_LABELS, t } from '../../shared/i18n';
 import { STORE_LIST, buildFallbackSearchUrls } from '../../shared/stores';
@@ -7,10 +7,19 @@ import { ensureOriginPermission, sendBackgroundMessage } from '../chromeBridge';
 import { useWorkspaceStore } from '../store';
 
 export function SettingsTab() {
-  const { settings, apiHealth, updateSettings, setApiHealth, setNotice } = useWorkspaceStore();
+  const {
+    settings,
+    apiHealth,
+    updateSettings,
+    setApiHealth,
+    setNotice,
+    exportWorkspaceBackup,
+    restoreWorkspaceBackup,
+  } = useWorkspaceStore();
   const [urlInput, setUrlInput] = useState(settings.apiBaseUrl);
   const [checking, setChecking] = useState(false);
   const [offlineQuery, setOfflineQuery] = useState('');
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
 
   const loc = settings.locale;
 
@@ -59,6 +68,29 @@ export function SettingsTab() {
     });
     if (res.ok && 'openedCount' in res) {
       setNotice(`${res.openedCount} tabs opened for "${offlineQuery}".`);
+    }
+  };
+
+  const handleDownloadBackup = () => {
+    const json = exportWorkspaceBackup();
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `bomtr-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      restoreWorkspaceBackup(text);
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Yedek dosyası okunamadı.');
     }
   };
 
@@ -276,6 +308,40 @@ export function SettingsTab() {
               {s.name}
             </span>
           ))}
+        </div>
+      </section>
+
+      <section className="wb-card space-y-2.5 p-3">
+        <div>
+          <h2 className="m-0 text-[13px] font-semibold text-[var(--text-primary)]">
+            {t(loc, 'backupTitle')}
+          </h2>
+          <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{t(loc, 'backupDesc')}</p>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={handleDownloadBackup}
+            className="wb-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            {t(loc, 'downloadBackup')}
+          </button>
+          <button
+            type="button"
+            onClick={() => restoreInputRef.current?.click()}
+            className="wb-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs"
+          >
+            <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+            {t(loc, 'restoreBackup')}
+          </button>
+          <input
+            ref={restoreInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={(e) => void handleRestoreFile(e)}
+            className="hidden"
+          />
         </div>
       </section>
 

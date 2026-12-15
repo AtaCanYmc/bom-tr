@@ -30,16 +30,20 @@ sequenceDiagram
 ## Kalıcı Durum ve Service Worker Yaşam Döngüsü
 
 - Service Worker (`src/background/index.ts`) global bellek değişkenlerinde kalıcı durum tutmaz.
-- Tüm çoklu proje BOM verileri ve kullanıcı ayarları `chrome.storage.local` altında `bomtr:workspace:v1` anahtarında saklanır.
+- Tüm çoklu proje BOM verileri ve kullanıcı ayarları `chrome.storage.local` altında `bomtr:workspace:v1` anahtarında sürümlü (`schemaVersion: 2`, `updatedAt`) olarak saklanır.
+- `src/shared/workspaceStorage.ts`, eski sürüm (`v1`) kayıtları kayıpsız olarak `v2` yapısına yükseltir; hızlı ardışık güncellemeleri tek bir yazma kuyruğunda (`createPersistenceQueue`) sıralar ve yazma hatalarını kullanıcı bildirimine aktarır.
+- Her başarılı kayıtta son sağlam durum `bomtr:workspace:backup:v1` anahtarına kopyalanır; ana kayıt bozulduğunda `hydrate()` yedekten otomatik kurtarma yapar. Kullanıcılar **Ayar** sekmesinden tüm çalışma alanını `.json` olarak indirip geri yükleyebilir.
 - Sağ tık menüsünden (`bomtr-add-to-bom`) yakalanan seçili metin veya mağaza ürünü `bomtr:pending-context-item:v1` anahtarına yazılır, ikon rozeti `+1` ile güncellenir ve Side Panel açıldığında tüketilir.
 
 ## İzole DOM Adaptörleri ve Hata Toleransı
 
 `src/content/adapters.ts` her mağaza için ayrı CSS seçici kümesi tanımlar ve üç katmanlı okuma uygular:
 
-1. `script[type="application/ld+json"]` içindeki `Product` ve `Offer` düğümleri.
-2. Mağazaya özel CSS seçicileri (başlık, fiyat, stok sinyali, SKU).
+1. `script[type="application/ld+json"]` içindeki `Product` (tam URI `@type` ve iç içe `mainEntity`/`@graph` dahil), `Offer` ve `AggregateOffer` düğümleri. Çoklu tekliflerde stokta olan ve geçerli fiyatlı teklif önceliklendirilir.
+2. Mağazaya özel CSS seçicileri (başlık, fiyat, stok kontrolü/metni, SKU). `parseTurkishPrice()` binlik (`1.250 TL`, `1.250.000 TL`) ve ondalık (`145,50 TL`, `299.90`) ayraçlarını yereline göre ayırır; belirsiz, negatif veya bozuk fiyatlarda `null` döndürür.
 3. `og:title` ve `product:price:amount` meta etiketleri.
+
+Stok bilgisi `StockEvidence` (`source`: `json-ld` | `dom-control` | `dom-text` | `unknown`, `confidence`: `verified` | `inferred` | `unknown`) ile kaydedilir; devre dışı (`disabled` / `aria-disabled="true"`) sepete ekle butonları `dom-control` kanıtıyla `out_of_stock` olarak işaretlenir. JSON-LD ile DOM fiyatı %1'den fazla saparsa `priceConflict` uyarısı üretilir.
 
 Seçiciler eşleşmezse uydurma değer üretilmez. Eksik alanlar `null` veya `unknown` olarak döner, `missingFields` dizisine eklenir ve `partial: true` bayrağı işaretlenir.
 

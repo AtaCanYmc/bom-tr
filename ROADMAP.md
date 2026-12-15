@@ -23,10 +23,10 @@ Milestones are grouped by release target. Scope is constrained to verifiable eng
 - [ ] Historical price observation log per candidate wired to the shared `robo-market-search` `PriceObservation` API (recording store, timestamp, and match confidence instead of maintaining a duplicate price database).
 - [ ] Keyboard navigation shortcuts inside the Side Panel BOM table and quick-add modal.
 - [ ] Chrome Web Store publishing pipeline with automated privacy policy and permission checks.
-- [ ] **[BT-01] BOM schema versioning & migration**: Add `schema_version` (e.g. `1.1.0`) in `src/shared/bom.ts`, migrate legacy 10-field projects losslessly, preserve unknown fields, and validate before import (`src/shared/validator.ts`).
-- [ ] **[BT-02] Automated JSON backup & restore**: Workspace JSON backup, restore preview, deleted-project undo, and data-loss guards in `src/sidepanel/store.ts`.
-- [ ] **[BT-03] API retry, timeout & MV3 lifecycle resilience**: Structured retry, timeout, and connection-state handling in `src/background/roboApi.ts`, decoupled message/error handling in `src/background/index.ts`, and idempotent operation state across Manifest V3 Service Worker restarts.
-- [ ] **DOM drift detection & selector versioning**: Per-store selector versioning (`src/content/adapters.ts`), price/currency/stock validation (`src/content/parser.ts`), fixture freshness checks, and selector failure reporting.
+- [x] **[BT-01] Workspace schema versioning & migration**: Added `schemaVersion: 2` (`src/shared/workspaceStorage.ts`), lossless v1→v2 migration, and corrupt/future-version guards on load.
+- [x] **[BT-02] Automated JSON backup, write queue & restore**: Serialized persistence queue (`createPersistenceQueue`), rolling backup key with automatic corruption recovery (`src/sidepanel/store.ts`), and JSON workspace backup/restore in **Settings**.
+- [ ] **[BT-03] API retry, timeout & MV3 lifecycle resilience**: Runtime API response/price/timestamp validation is implemented in `src/background/roboApi.ts`; structured 429/5xx retry/backoff and idempotent MV3 Service Worker recovery remain pending.
+- [x] **Price, JSON-LD & stock evidence validation**: Fixed Turkish thousands/decimal price parsing, expanded JSON-LD (`https://schema.org/Product`, `AggregateOffer`, multi-offer selection), added `StockEvidence` (`json-ld` / `dom-control` / `dom-text`), and JSON-LD vs DOM price conflict detection (`src/content/parser.ts`, `src/content/adapters.ts`).
 - [ ] **Shared `Component` / `Offer` / `PriceObservation` contract**: Normalize browser DOM captures to the shared OpenAPI contract and centralized store IDs used with `robo-market-search`.
 
 ## v0.4.0 — BOM Intelligence, Sync & Comparison (P1)

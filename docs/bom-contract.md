@@ -21,12 +21,14 @@
 
 ## Aday Kanıt Ayrımı
 
-Fiyat, stok, mağaza, URL ve gözlem zamanı (`observedAt`) bilgileri `BomItem` nesnesinin içine yazılmaz. Bu veriler `WorkspaceBomItem.candidates` altında ayrı tutulur.
+Fiyat, stok, stok kanıtı (`stockEvidence`), mağaza, URL, gözlem zamanı (`observedAt`) ve API çekim zamanı (`fetchedAt`) bilgileri `BomItem` nesnesinin içine yazılmaz. Bu veriler `WorkspaceBomItem.candidates` altında ayrı tutulur.
 
+- `stockEvidence` (`status`, `source`, `confidence`, `signal`, `observedAt`), yapılandırılmış/doğrulanmış stok bilgisi (`json-ld`, `dom-control`, `robo-api`) ile metinden çıkarılan tahmini (`dom-text`) birbirinden ayırır.
 - JSON dışa aktarımı (`exportBomAsJson`) yalnızca saf 10 alanlı `BomItem[]` dizisi üretir.
 - Markdown dışa aktarımı (`exportBomAsMarkdown`) tablo sütununda seçili kanıt özetini gösterir.
 - CSV dışa aktarımı (`exportBomAsCsv`) RFC-4180 kaçış kuralları ve formül enjeksiyon korumasıyla 10 sütun üretir.
 - KiCad ve EasyEDA CSV içe/dışa aktarımı (`parseBomCsv`, `exportBomAsKicadCsv`, `exportBomAsEasyedaCsv`) CAD tablolarını 10 alanlı sözleşmeye eşler.
+- Çalışma alanı yedeği (`serializeWorkspaceBackup` / `parseWorkspaceBackup`), tüm projeleri, aday kanıtları ve ayarları sürümlü (`schemaVersion: 2`) JSON olarak saklar ve geri yükler.
 
 ## Eşleşme Onay Kilidi
 

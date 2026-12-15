@@ -104,29 +104,30 @@ bom-tr/
 ├── src/
 │   ├── background/
 │   │   ├── index.ts          # Service worker, sağ tık menüsü, rozet ve kademeli sekme açıcı
-│   │   ├── roboApi.ts        # robo-api istemcisi ve tek/bölünmüş sepet hesabı
-│   │   └── storageKeys.ts    # chrome.storage.local anahtar adları
+│   │   ├── roboApi.ts        # robo-api istemcisi, yanıt doğrulama ve tek/bölünmüş sepet hesabı
+│   │   └── storageKeys.ts    # chrome.storage.local anahtar adları (ana kayıt ve yedek)
 │   ├── content/
-│   │   ├── adapters.ts       # 6 mağaza için birbirinden bağımsız DOM adaptörleri
+│   │   ├── adapters.ts       # 6 mağaza için birbirinden bağımsız DOM adaptörleri ve stok/fiyat çelişki kontrolü
 │   │   ├── index.ts          # Sayfa okuma mesaj dinleyicisi
-│   │   └── parser.ts         # JSON-LD okuyucu, TL fiyat ayrıştırıcı ve stok algılayıcı
+│   │   └── parser.ts         # JSON-LD (URI/AggregateOffer), Türkçe fiyat ayrıştırıcı ve stok algılayıcı
 │   ├── shared/
-│   │   ├── bom.ts            # 10 alanlı BomItem tipleri, aday kanıt ve proje modelleri
+│   │   ├── bom.ts            # 10 alanlı BomItem tipleri, StockEvidence, aday kanıt ve proje modelleri
 │   │   ├── exporters.ts      # 10 alanlı JSON, Markdown, CSV ve KiCad/EasyEDA CSV dönüştürücüler
 │   │   ├── i18n.ts           # TR, EN, FR, DE, ES arayüz çeviri sözlüğü
 │   │   ├── messages.ts       # Katmanlar arası mesaj tipleri
 │   │   ├── stores.ts         # 6 mağaza tanımı, kargo eşikleri, URL doğrulama ve ?q= arama
-│   │   └── validator.ts      # 10 alanlı bom-sourcing JSON doğrulayıcısı
+│   │   ├── validator.ts      # 10 alanlı bom-sourcing JSON doğrulayıcısı
+│   │   └── workspaceStorage.ts # Sürümlü depolama (v2) migration, yazma kuyruğu ve JSON yedekleme/geri yükleme
 │   └── sidepanel/
 │       ├── components/       # BomTab, CaptureCompareTab, CartTab, BridgeTab, SettingsTab
 │       ├── App.tsx           # Yan panel ana ekranı ve çoklu proje sekmeleri
 │       ├── chromeBridge.ts   # chrome.* mesaj, depolama ve alan adı izin yardımcıları
 │       ├── index.css         # Tailwind CSS girişi
 │       ├── main.tsx          # React 19 giriş noktası
-│       └── store.ts          # chrome.storage.local ile kalıcı Zustand deposu
+│       └── store.ts          # Kuyruklu kalıcılık ve otomatik yedek kurtarmalı Zustand deposu
 ├── tests/
 │   ├── fixtures/             # 6 Türk elektronik mağazası için kaydedilmiş HTML test örnekleri
-│   ├── bom.test.ts           # Şema, KiCad/EasyEDA CSV, adaptör, güvenlik ve sepet testleri
+│   ├── bom.test.ts           # Şema, fiyat/JSON-LD, stok kanıtı, migration, yedekleme, API ve sepet testleri
 │   └── domFixture.ts         # Node testleri için bağımlılıksız HTML DOM seçici yardımcısı
 ├── .editorconfig
 ├── .gitattributes

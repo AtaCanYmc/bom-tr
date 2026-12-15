@@ -29,3 +29,12 @@ Kargo ücretleri ve ücretsiz kargo eşikleri varsayılan tahminlerdir. Sipariş
 ## Özel Tailscale / LAN API Adresi
 
 Varsayılan adres `http://127.0.0.1:8000` değeridir. **Ayar** sekmesinde farklı bir LAN veya Tailscale adresi girilip **Kaydet & Test** düğmesine tıklandığında, `chrome.permissions.request` yalnızca o origin için (`optional_host_permissions`) kullanıcı onayı ister.
+
+## Yanıt Doğrulama ve Zaman Damgaları
+
+`src/background/roboApi.ts`, API yanıtlarını çalışma zamanında doğrular:
+
+- JSON olmayan (ör. HTML hata sayfası) veya beklenen `products` / `results` dizisini içermeyen yanıtlar sessizce boş sonuç kabul edilmez, açık hata üretir.
+- Negatif, sıfır veya makul üst sınırın dışındaki fiyatlar reddedilir (`unitPrice: null`).
+- Sunucu yanıtında `observed_at` (veya `observedAt` / `scraped_at` / `updated_at`) varsa adayın `observedAt` alanı olarak korunur; istemcinin yanıtı aldığı zaman `fetchedAt` alanında ayrı saklanır.
+- Stok durumu `stockEvidence` (`source: "robo-api"`, `confidence: "verified" | "unknown"`) ile ilişkilendirilir.

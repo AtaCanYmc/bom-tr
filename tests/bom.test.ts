@@ -2,15 +2,27 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { computeCartScenarios } from '../src/background/roboApi.ts';
-import { extractStoreProduct } from '../src/content/adapters.ts';
-import { inferStockFromText, parseTurkishPrice } from '../src/content/parser.ts';
 import {
+  computeCartScenarios,
+  extractSearchProductList,
+  mapProductToCandidate,
+} from '../src/background/roboApi.ts';
+import { extractStoreProduct } from '../src/content/adapters.ts';
+import { inferStockFromText, parseTurkishPrice, readJsonLdProduct } from '../src/content/parser.ts';
+import {
+  DEFAULT_SETTINGS,
   SUPPORTED_LOCALES,
   createSampleBomItems,
   type CandidateEvidence,
   type WorkspaceBomItem,
 } from '../src/shared/bom.ts';
+import {
+  CURRENT_WORKSPACE_SCHEMA_VERSION,
+  createPersistenceQueue,
+  migrateWorkspace,
+  parseWorkspaceBackup,
+  serializeWorkspaceBackup,
+} from '../src/shared/workspaceStorage.ts';
 import {
   exportBomAsCsv,
   exportBomAsEasyedaCsv,
@@ -298,4 +310,232 @@ test('sanitizes untrusted URLs and neutralizes CSV formula injection', () => {
 
   const md = exportBomAsMarkdown('Test', [formulaItem]);
   assert.ok(md.includes('a\\\\\\|b'));
+});
+
+test('BOM-001: parses Turkish thousands/decimal prices and rejects ambiguous formats', () => {
+  assert.equal(parseTurkishPrice('1.250 TL'), 1250);
+  assert.equal(parseTurkishPrice('1.250'), 1250);
+  assert.equal(parseTurkishPrice('1,250'), 1250);
+  assert.equal(parseTurkishPrice('1.250,00'), 1250);
+  assert.equal(parseTurkishPrice('1,250.00'), 1250);
+  assert.equal(parseTurkishPrice('₺1.250,00'), 1250);
+  assert.equal(parseTurkishPrice('1.250.000 TL'), 1250000);
+  assert.equal(parseTurkishPrice('0.125'), 0.125);
+  assert.equal(parseTurkishPrice('0,125'), 0.125);
+  assert.equal(parseTurkishPrice('1.250', { locale: 'iso' }), 1.25);
+
+  assert.equal(parseTurkishPrice('-145,50 TL'), null);
+  assert.equal(parseTurkishPrice('100 TL - 200 TL'), null);
+  assert.equal(parseTurkishPrice('1.2.3'), null);
+  assert.equal(parseTurkishPrice('12,34,56'), null);
+  assert.equal(parseTurkishPrice('1.2345 TL'), null);
+});
+
+test('BOM-002: reads URI @type, nested mainEntity, AggregateOffer, and multi-offer JSON-LD', () => {
+  const html = `
+    <html><head>
+      <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "mainEntity": {
+          "@type": ["Thing", "https://schema.org/Product"],
+          "name": "STM32F411 BlackPill",
+          "sku": "STM32-BP",
+          "offers": {
+            "@type": "https://schema.org/AggregateOffer",
+            "lowPrice": "180.00",
+            "priceCurrency": "TRY",
+            "offers": [
+              { "@type": "Offer", "price": "180.00", "priceCurrency": "TRY", "availability": "https://schema.org/OutOfStock" },
+              { "@type": "Offer", "price": "215.50", "priceCurrency": "TRY", "availability": "https://schema.org/InStock" }
+            ]
+          }
+        }
+      }
+      </script>
+    </head><body></body></html>
+  `;
+  const doc = createDocumentFromHtml(html);
+  const ld = readJsonLdProduct(doc);
+  assert.ok(ld);
+  assert.equal(ld.title, 'STM32F411 BlackPill');
+  assert.equal(ld.sku, 'STM32-BP');
+  assert.equal(ld.price, 215.5);
+  assert.equal(ld.currency, 'TRY');
+  assert.equal(ld.stockStatus, 'in_stock');
+});
+
+test('BOM-003: distinguishes verified DOM control / JSON-LD stock from inferred DOM text and flags price conflicts', () => {
+  const disabledBtnHtml = `
+    <html><body>
+      <h1 class="product-name">ESP32-S3 DevKit</h1>
+      <span class="product-price">1.250 TL</span>
+      <button id="addToCartBtn" disabled>Sepete Ekle</button>
+    </body></html>
+  `;
+  const disabledRes = extractStoreProduct(
+    createDocumentFromHtml(disabledBtnHtml),
+    'https://www.robotistan.com/esp32-s3',
+    'robotistan',
+  );
+  assert.equal(disabledRes.price, 1250);
+  assert.equal(disabledRes.stockStatus, 'out_of_stock');
+  assert.equal(disabledRes.stockEvidence?.source, 'dom-control');
+  assert.equal(disabledRes.stockEvidence?.confidence, 'verified');
+
+  const conflictHtml = `
+    <html><head>
+      <script type="application/ld+json">
+        {"@type":"Product","name":"ESP32","offers":{"price":"250.00","priceCurrency":"TRY","availability":"https://schema.org/InStock"}}
+      </script>
+    </head><body>
+      <span class="product-price">320,00 TL</span>
+    </body></html>
+  `;
+  const conflictRes = extractStoreProduct(
+    createDocumentFromHtml(conflictHtml),
+    'https://www.robotistan.com/esp32',
+    'robotistan',
+  );
+  assert.equal(conflictRes.price, 250);
+  assert.equal(conflictRes.stockEvidence?.source, 'json-ld');
+  assert.equal(conflictRes.stockEvidence?.confidence, 'verified');
+  assert.ok(conflictRes.priceConflict);
+  assert.ok(conflictRes.warning?.includes('Fiyat çelişkisi'));
+});
+
+test('BOM-004 & BOM-005: migrates legacy v1 workspace, rejects corrupt/future schemas, and serializes writes', async () => {
+  const sample = createSampleBomItems();
+  const legacyV1 = {
+    projects: [
+      {
+        id: 'p1',
+        name: 'Eski Proje',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        items: [
+          {
+            id: 'i1',
+            bom: sample[0]!,
+            candidates: [],
+            selectedCandidateId: null,
+            selectionLocked: false,
+          },
+        ],
+      },
+    ],
+    activeProjectId: 'missing-id',
+    settings: { locale: 'en', batchTabDelayMs: 99999 },
+  };
+
+  const migrated = migrateWorkspace(legacyV1);
+  assert.equal(migrated.ok, true);
+  if (migrated.ok) {
+    assert.equal(migrated.migratedFrom, 1);
+    assert.equal(migrated.workspace.schemaVersion, CURRENT_WORKSPACE_SCHEMA_VERSION);
+    assert.equal(migrated.workspace.activeProjectId, 'p1');
+    assert.equal(migrated.workspace.settings.locale, 'en');
+    assert.equal(migrated.workspace.settings.batchTabDelayMs, 2000);
+    assert.equal(migrated.workspace.settings.apiBaseUrl, DEFAULT_SETTINGS.apiBaseUrl);
+  }
+
+  assert.equal(migrateWorkspace({ schemaVersion: 99, projects: legacyV1.projects }).ok, false);
+  assert.equal(migrateWorkspace('corrupt').ok, false);
+
+  const written: number[] = [];
+  const errors: unknown[] = [];
+  const queue = createPersistenceQueue<number>(
+    async (value) => {
+      await new Promise((r) => setTimeout(r, 5));
+      if (value === -1) throw new Error('disk full');
+      written.push(value);
+    },
+    (err) => errors.push(err),
+  );
+
+  void queue.enqueue(1);
+  void queue.enqueue(2);
+  void queue.enqueue(3);
+  await queue.flush();
+  // First write starts immediately (1), intermediate (2) coalesces into latest (3).
+  assert.deepEqual(written, [1, 3]);
+
+  await queue.enqueue(-1);
+  assert.equal(errors.length, 1);
+});
+
+test('BOM-006: validates robo-api search payloads, rejects bad prices, and preserves server observed_at', () => {
+  assert.throws(() => extractSearchProductList({ raw: '<html>502</html>' }));
+  assert.throws(() => extractSearchProductList('not-an-object'));
+  assert.equal(extractSearchProductList({ products: [{ title: 'A' }] }).length, 1);
+
+  const fetchedAt = '2026-12-15T15:00:00.000Z';
+  const serverObserved = '2026-12-15T12:30:00.000Z';
+
+  const valid = mapProductToCandidate(
+    {
+      title: 'BME280',
+      url: 'https://www.robotistan.com/bme280',
+      store: 'robotistan',
+      price: 145.5,
+      currency: 'TRY',
+      in_stock: true,
+      observed_at: serverObserved,
+    },
+    fetchedAt,
+  );
+  assert.ok(valid);
+  assert.equal(valid.unitPrice, 145.5);
+  assert.equal(valid.observedAt, serverObserved);
+  assert.equal(valid.fetchedAt, fetchedAt);
+  assert.equal(valid.stockEvidence?.confidence, 'verified');
+
+  const badPrice = mapProductToCandidate(
+    {
+      title: 'BME280',
+      url: 'https://www.robotistan.com/bme280',
+      store: 'robotistan',
+      price: -50,
+    },
+    fetchedAt,
+  );
+  assert.ok(badPrice);
+  assert.equal(badPrice.unitPrice, null);
+  assert.equal(badPrice.stockStatus, 'unknown');
+});
+
+test('BOM-007: serializes and restores workspace JSON backups safely', () => {
+  const sample = createSampleBomItems();
+  const backupJson = serializeWorkspaceBackup({
+    projects: [
+      {
+        id: 'p-backup',
+        name: 'Yedek Proje',
+        createdAt: '2026-12-15T00:00:00.000Z',
+        updatedAt: '2026-12-15T00:00:00.000Z',
+        items: [
+          {
+            id: 'w-1',
+            bom: sample[0]!,
+            candidates: [],
+            selectedCandidateId: null,
+            selectionLocked: false,
+          },
+        ],
+      },
+    ],
+    activeProjectId: 'p-backup',
+    settings: { ...DEFAULT_SETTINGS, locale: 'de' },
+  });
+
+  const restored = parseWorkspaceBackup(backupJson);
+  assert.equal(restored.ok, true);
+  if (restored.ok) {
+    assert.equal(restored.workspace.projects[0]!.name, 'Yedek Proje');
+    assert.equal(restored.workspace.settings.locale, 'de');
+  }
+
+  assert.equal(parseWorkspaceBackup('{bad json').ok, false);
+  assert.equal(parseWorkspaceBackup(JSON.stringify({ format: 'other-app', projects: [] })).ok, false);
 });

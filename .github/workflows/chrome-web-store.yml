@@ -4,8 +4,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version on main to submit, without a v prefix
-        required: true
+        description: Optional expected version, without a v prefix. Leave blank to use the version on main.
+        required: false
         type: string
 
 permissions:
@@ -33,11 +33,24 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Verify and package the selected version
+      - name: Resolve the extension version
+        id: version
         env:
-          VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ inputs.version }}
         run: |
-          test "$VERSION" = "$(node -p 'require("./package.json").version')"
+          version=$(node -p 'require("./package.json").version')
+          if [[ -n "$EXPECTED_VERSION" && "$EXPECTED_VERSION" != "$version" ]]; then
+            printf 'Expected version %s, but this commit declares %s in package.json.\n' "$EXPECTED_VERSION" "$version" >&2
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'Publishing bomTR v%s\n' "$version"
+
+      - name: Verify and package the selected version
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
           npm ci
           make release-dry
           unzip -p "release/bomTR-v${VERSION}.zip" manifest.json | cmp - dist/manifest.json
@@ -55,7 +68,7 @@ jobs:
 
       - name: Upload and submit for Chrome Web Store review
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
           CWS_EXTENSION_ID: ${{ vars.CWS_EXTENSION_ID }}
           CWS_ACCESS_TOKEN: ${{ steps.auth.outputs.access_token }}

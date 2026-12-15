@@ -128,7 +128,7 @@ https://atacanymc.github.io/bom-tr/
 
 ## GitHub Actions publishing
 
-The [Chrome Web Store workflow](.github/workflows/chrome-web-store.yml) can be dispatched from `main`. Enter the exact version in `package.json`. The job verifies the source, checks the packaged manifest against the permission allowlist and listing, checks policy disclosures, then uploads the ZIP and submits it for review through API v2.
+Run the [Chrome Web Store workflow](.github/workflows/chrome-web-store.yml) from `main`. Leave the version input blank to use the version in `package.json` at the selected commit. You can enter an expected version without the `v` prefix to have the job stop if the versions differ. The job verifies the source, checks the packaged manifest and privacy disclosures, then uploads the ZIP and submits it for review through API v2.
 
 Before the first run, create the store item in the Developer Dashboard and upload its first version there. Enable the Chrome Web Store API in Google Cloud, add your service account to the publisher in the Developer Dashboard, and grant the repository’s `main` workflow permission to impersonate that service account through Workload Identity Federation. Set these variables on the `chrome-web-store` GitHub environment:
 

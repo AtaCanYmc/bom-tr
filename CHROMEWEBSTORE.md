@@ -81,7 +81,7 @@ Capture Chrome with a supported store product page open on the left and the `bom
 
 ### Data Collection
 
-**Does the extension collect user data?** No (all BOM projects and preferences stay in local browser storage; optional API calls transmit only sanitized component search queries and item quantities to the user-configured `robo-api` host).
+**Does the extension collect user data?** The extension stores BOM projects and preferences locally. User-initiated API search and cart comparison send search queries and quantities to the configured `robo-api` host. Price history sends a random watchlist key. Recording a price observation also sends the selected offer’s product metadata, price, stock, time, match information, and component query to that host. See the privacy policy for the stored and transmitted fields.
 
 ### Data Use Certification
 - [x] Data is NOT sold to third parties
@@ -124,3 +124,21 @@ https://atacanymc.github.io/bom-tr/
 ### Known Issues / Limitations
 - `optional_host_permissions` (`http://*/*`, `https://*/*`) are strictly optional and only requested for the exact single origin entered by the user in Settings (e.g. `http://192.168.1.20:8000/*`).
 - The extension works fully offline when `robo-api` is not running; reviewers can test BOM editing, KiCad/EasyEDA/JSON import-export, store page capture on the 6 supported domains, and staggered 6-store search tabs without any backend server.
+
+
+## GitHub Actions publishing
+
+The [Chrome Web Store workflow](.github/workflows/chrome-web-store.yml) can be dispatched from `main`. Enter the exact version in `package.json`. The job verifies the source, checks the packaged manifest against the permission allowlist and listing, checks policy disclosures, then uploads the ZIP and submits it for review through API v2.
+
+Before the first run, create the store item in the Developer Dashboard and upload its first version there. Enable the Chrome Web Store API in Google Cloud, add your service account to the publisher in the Developer Dashboard, and grant the repository’s `main` workflow permission to impersonate that service account through Workload Identity Federation. Set these variables on the `chrome-web-store` GitHub environment:
+
+| Variable | Value |
+| --- | --- |
+| `CWS_WORKLOAD_IDENTITY_PROVIDER` | Full Google Workload Identity Federation provider resource name |
+| `CWS_SERVICE_ACCOUNT` | Email of the linked service account |
+| `CWS_PUBLISHER_ID` | Publisher ID from the Developer Dashboard |
+| `CWS_EXTENSION_ID` | ID of the existing extension |
+
+The workflow uses a short-lived access token scoped to the Chrome Web Store. An accepted submission appears in the Developer Dashboard, where you can follow the review status. Run `make release-dry` to verify and package locally.
+
+[Chrome Web Store API setup](https://developer.chrome.com/docs/webstore/api) · [Service account setup](https://developer.chrome.com/docs/webstore/service-accounts) · [GitHub Actions authentication](https://github.com/google-github-actions/auth)

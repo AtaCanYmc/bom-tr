@@ -5,7 +5,9 @@ import test from 'node:test';
 import {
   computeCartScenarios,
   extractSearchProductList,
+  fetchJsonWithRetry,
   mapProductToCandidate,
+  parseRetryAfterMs,
 } from '../src/background/roboApi.ts';
 import { extractStoreProduct } from '../src/content/adapters.ts';
 import { inferStockFromText, parseTurkishPrice, readJsonLdProduct } from '../src/content/parser.ts';
@@ -16,6 +18,14 @@ import {
   type CandidateEvidence,
   type WorkspaceBomItem,
 } from '../src/shared/bom.ts';
+import {
+  bomItemToSharedComponent,
+  candidateToPriceObservation,
+  candidateToSharedOffer,
+  captureToCandidate,
+  captureToSharedOffer,
+  normalizeSharedStoreId,
+} from '../src/shared/contract.ts';
 import {
   CURRENT_WORKSPACE_SCHEMA_VERSION,
   createPersistenceQueue,
@@ -538,4 +548,122 @@ test('BOM-007: serializes and restores workspace JSON backups safely', () => {
 
   assert.equal(parseWorkspaceBackup('{bad json').ok, false);
   assert.equal(parseWorkspaceBackup(JSON.stringify({ format: 'other-app', projects: [] })).ok, false);
+});
+
+test('v0.3.0: retries 429/5xx with Retry-After and exponential backoff, skips 400', async () => {
+  assert.equal(parseRetryAfterMs('2'), 2000);
+  assert.equal(parseRetryAfterMs('999'), 999000);
+  assert.equal(parseRetryAfterMs('invalid'), null);
+
+  let attempts = 0;
+  const delays: number[] = [];
+  const mockFetch = (async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      return new Response('rate limited', { status: 429, headers: { 'retry-after': '1' } });
+    }
+    if (attempts === 2) {
+      return new Response('unavailable', { status: 503 });
+    }
+    return new Response(JSON.stringify({ products: [{ title: 'ESP32' }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+
+  const okRes = await fetchJsonWithRetry(
+    'http://127.0.0.1:8000/api/v1/search',
+    { method: 'GET' },
+    5000,
+    {
+      maxRetries: 2,
+      baseDelayMs: 200,
+      fetchImpl: mockFetch,
+      sleepImpl: async (ms) => {
+        delays.push(ms);
+      },
+    },
+  );
+  assert.equal(okRes.status, 200);
+  assert.equal(attempts, 3);
+  assert.deepEqual(delays, [1000, 400]);
+
+  let badReqAttempts = 0;
+  const badFetch = (async () => {
+    badReqAttempts += 1;
+    return new Response('bad request', { status: 400 });
+  }) as unknown as typeof fetch;
+
+  const badRes = await fetchJsonWithRetry(
+    'http://127.0.0.1:8000/api/v1/search',
+    { method: 'GET' },
+    5000,
+    { maxRetries: 2, fetchImpl: badFetch, sleepImpl: async () => {} },
+  );
+  assert.equal(badRes.status, 400);
+  assert.equal(badReqAttempts, 1);
+});
+
+test('v0.3.0: normalizes the upstream Component, Offer and PriceObservation fields', () => {
+  assert.equal(normalizeSharedStoreId('Özdisan'), 'ozdisan');
+  assert.equal(normalizeSharedStoreId('Direnç.net'), 'direncnet');
+
+  const sample = createSampleBomItems()[0]!;
+  const component = bomItemToSharedComponent({
+    ...sample,
+    constraints: { manufacturer: 'Espressif', mpn: 'ESP32-WROOM-32', package: 'Module', voltage_v: 3.3 },
+  });
+  assert.equal(component.manufacturer, 'Espressif');
+  assert.equal(component.mpn, 'ESP32-WROOM-32');
+  assert.equal(component.package, 'Module');
+  assert.equal(component.specifications.voltage_v, 3.3);
+
+  const html = `
+    <html><body>
+      <script type="application/ld+json">
+        {"@type":"Product","name":"ESP32-WROOM-32","sku":"store-123","mpn":"ESP32-WROOM-32","manufacturer":{"name":"Espressif"}}
+      </script>
+      <h1 class="product-name">ESP32-WROOM-32</h1>
+      <span class="product-price">249,90 TL</span>
+      <button id="addToCartBtn">Sepete Ekle</button>
+    </body></html>
+  `;
+  const capture = extractStoreProduct(
+    createDocumentFromHtml(html),
+    'https://www.robotistan.com/esp32',
+    'robotistan',
+  );
+  assert.equal(capture.mpn, 'ESP32-WROOM-32');
+  assert.equal(capture.manufacturer, 'Espressif');
+  const offer = captureToSharedOffer(capture);
+  assert.ok(offer);
+  assert.equal(offer.store_id, 'robotistan');
+  assert.equal(offer.price, 249.9);
+  assert.equal(offer.external_product_id, 'store-123');
+  assert.equal(captureToCandidate({ ...capture, title: null, partial: true })?.unitPrice, 249.9);
+
+  const cand: CandidateEvidence = {
+    id: 'ozdisan:https://www.ozdisan.com/esp32',
+    store: 'ozdisan',
+    title: 'ESP32-WROOM-32',
+    unitPrice: 210,
+    currency: 'TRY',
+    url: 'https://www.ozdisan.com/esp32',
+    stockStatus: 'in_stock',
+    observedAt: '2026-12-15T10:00:00.000Z',
+    source: 'robo-api',
+    verifiedByUser: false,
+  };
+  const shared = candidateToSharedOffer({
+    ...cand,
+    url: 'http://ozdisan.com/esp32/#stock',
+    stockStatus: 'low_stock',
+  });
+  assert.ok(shared);
+  assert.equal(shared.product_url, 'https://www.ozdisan.com/esp32');
+  assert.equal(shared.observed_at, Date.parse(cand.observedAt) / 1000);
+  const observation = candidateToPriceObservation(shared, 'partial', false);
+  assert.equal(observation.source, 'bom_tr');
+  assert.equal(observation.match_type, 'probable');
+  assert.equal(observation.stock_status, 'in_stock');
+  assert.equal(observation.confidence, null);
+  assert.equal(candidateToPriceObservation(shared, 'exact', true).confidence, 1);
+  assert.equal(candidateToSharedOffer({ ...cand, url: 'https://other.example/esp32' }), null);
 });

@@ -1,33 +1,49 @@
 import type { PageCaptureResult } from '../shared/bom';
 import type { BackgroundRequest, BackgroundResponse, ContentResponse } from '../shared/messages';
 import { detectStoreFromUrl } from '../shared/stores';
-import { checkApiHealth, optimizeCart, searchComponent } from './roboApi';
+import { loadCandidateHistory } from './priceHistory';
+import { checkApiHealth, normalizeBaseUrl, optimizeCart, searchComponent } from './roboApi';
 import { PENDING_CONTEXT_ITEM_KEY } from './storageKeys';
 
 const CONTEXT_MENU_ID = 'bomtr-add-to-bom';
 const MAX_BATCH_TABS = 12;
 
 async function setupExtension(): Promise<void> {
-  try {
-    await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
-    await chrome.contextMenus.removeAll();
-    chrome.contextMenus.create({
-      id: CONTEXT_MENU_ID,
+  const results = await Promise.allSettled([
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }),
+    chrome.contextMenus.update(CONTEXT_MENU_ID, {
       title: "bomTR: BOM'a Ekle",
       contexts: ['selection', 'page'],
-    });
-  } catch (err) {
-    console.error('bomTR setupExtension failed:', err);
+    }).catch(() => new Promise<void>((resolve, reject) => {
+      chrome.contextMenus.create({
+        id: CONTEXT_MENU_ID,
+        title: "bomTR: BOM'a Ekle",
+        contexts: ['selection', 'page'],
+      }, () => {
+        const error = chrome.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve();
+      });
+    })),
+  ]);
+  for (const result of results) {
+    if (result.status === 'rejected') console.error('bomTR setupExtension failed:', result.reason);
   }
 }
 
-chrome.runtime.onInstalled.addListener(() => {
-  void setupExtension();
-});
+chrome.runtime.onInstalled.addListener(() => { void setupExtension(); });
+chrome.runtime.onStartup.addListener(() => { void setupExtension(); });
 
-chrome.runtime.onStartup.addListener(() => {
-  void chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
-});
+async function getWatchKey(base: string): Promise<string> {
+  const key = `bomtr:watch-key:${base}`;
+  return navigator.locks.request(key, async () => {
+    const stored = (await chrome.storage.local.get(key))[key];
+    if (typeof stored === 'string') return stored;
+    const created = crypto.randomUUID();
+    await chrome.storage.local.set({ [key]: created });
+    return created;
+  });
+}
 
 async function flashBadge(text: string, color: string): Promise<void> {
   await chrome.action.setBadgeBackgroundColor({ color });
@@ -195,6 +211,20 @@ async function handleMessage(message: BackgroundRequest): Promise<BackgroundResp
       );
       return { ok: true, optimization };
     }
+    case 'GET_PRICE_HISTORY':
+    case 'RECORD_PRICE_OBSERVATION': {
+      const base = normalizeBaseUrl(message.apiBaseUrl);
+      const key = await getWatchKey(base);
+      if (message.type === 'GET_PRICE_HISTORY') {
+        return { ok: true, history: await loadCandidateHistory(base, key, message.offer) };
+      }
+      const lock = JSON.stringify([base, message.offer.store_id, message.offer.product_url]);
+      const history = await navigator.locks.request(lock, () => loadCandidateHistory(base, key, message.offer, {
+        query: message.query,
+        observation: message.observation,
+      }));
+      return { ok: true, history };
+    }
     case 'CAPTURE_ACTIVE_TAB': {
       const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) {
@@ -218,8 +248,8 @@ async function handleMessage(message: BackgroundRequest): Promise<BackgroundResp
 }
 
 chrome.runtime.onMessage.addListener((message: BackgroundRequest, sender, sendResponse) => {
-  // Reject messages from other extensions or content-script tabs; only extension UI pages may call SW.
-  if (sender.id !== chrome.runtime.id || sender.tab) return false;
+  // A content script shares our runtime ID, while its sender URL belongs to the store page.
+  if (sender.id !== chrome.runtime.id || sender.url !== chrome.runtime.getURL('sidepanel.html')) return false;
   void (async () => {
     try {
       const result = await handleMessage(message);
@@ -227,7 +257,7 @@ chrome.runtime.onMessage.addListener((message: BackgroundRequest, sender, sendRe
     } catch (err) {
       const text = err instanceof Error ? err.message : 'Bilinmeyen arka plan hatası';
       const offline =
-        err instanceof TypeError || text.includes('Failed to fetch') || text.includes('AbortError');
+        err instanceof TypeError || (err instanceof Error && ['TimeoutError', 'AbortError'].includes(err.name));
       sendResponse({ ok: false, error: text, offline } satisfies BackgroundResponse);
     }
   })();

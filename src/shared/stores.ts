@@ -104,7 +104,8 @@ export function sanitizeHttpUrl(raw: string | null | undefined): string | null {
 
 export function normalizeStoreId(raw: string): StoreId | null {
   const key = raw.trim().toLowerCase();
-  return STORE_ALIAS_MAP[key] ?? null;
+  if (Object.hasOwn(STORE_ALIAS_MAP, key)) return STORE_ALIAS_MAP[key] ?? null;
+  return STORE_LIST.find((store) => store.host.replace(/^www\./, '') === key.replace(/^www\./, ''))?.id ?? null;
 }
 
 export function detectStoreFromUrl(url: string): StoreDefinition | null {

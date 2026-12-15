@@ -185,6 +185,8 @@ export function extractStoreProduct(
     stockEvidence,
     priceConflict,
     sku,
+    mpn: ld?.mpn ?? undefined,
+    manufacturer: ld?.manufacturer ?? undefined,
     observedAt,
     partial: missingFields.length > 0,
     missingFields,

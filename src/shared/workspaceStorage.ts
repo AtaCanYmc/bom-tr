@@ -1,11 +1,13 @@
 import {
   DEFAULT_SETTINGS,
   SUPPORTED_LOCALES,
+  STOCK_STATUSES,
   type BomProject,
   type ExtensionSettings,
   type Locale,
   type WorkspaceBomItem,
 } from './bom.ts';
+import { validateBomItem } from './validator.ts';
 
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 2;
 
@@ -24,7 +26,7 @@ export interface WorkspaceBackupPayload extends PersistedWorkspace {
 
 export type WorkspaceMigrationResult =
   | { ok: true; workspace: PersistedWorkspace; migratedFrom: number | null }
-  | { ok: false; error: string };
+  | { ok: false; error: string; futureVersion?: true };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -65,9 +67,16 @@ function normalizeSettings(raw: unknown): ExtensionSettings {
 function isValidWorkspaceItem(item: unknown): item is WorkspaceBomItem {
   if (!isRecord(item)) return false;
   if (typeof item.id !== 'string' || !item.id) return false;
-  if (!isRecord(item.bom) || typeof item.bom.raw_name !== 'string') return false;
-  if (!Array.isArray(item.candidates)) return false;
-  return true;
+  if (validateBomItem(item.bom).length > 0 || !Array.isArray(item.candidates)) return false;
+  if (item.selectedCandidateId !== null && typeof item.selectedCandidateId !== 'string') return false;
+  if (typeof item.selectionLocked !== 'boolean') return false;
+  return item.candidates.every((candidate) => isRecord(candidate) &&
+    [candidate.id, candidate.store, candidate.title, candidate.currency, candidate.url, candidate.observedAt]
+      .every((value) => typeof value === 'string') &&
+    (candidate.unitPrice === null || (typeof candidate.unitPrice === 'number' && Number.isFinite(candidate.unitPrice))) &&
+    (STOCK_STATUSES as readonly unknown[]).includes(candidate.stockStatus) &&
+    ['dom-capture', 'robo-api', 'manual'].includes(String(candidate.source)) &&
+    typeof candidate.verifiedByUser === 'boolean');
 }
 
 function normalizeProjects(raw: unknown): BomProject[] {
@@ -76,10 +85,10 @@ function normalizeProjects(raw: unknown): BomProject[] {
   const valid: BomProject[] = [];
 
   for (const entry of raw) {
-    if (!isRecord(entry)) continue;
-    if (typeof entry.id !== 'string' || !entry.id.trim()) continue;
-    if (!Array.isArray(entry.items)) continue;
-    const items = entry.items.filter(isValidWorkspaceItem);
+    if (!isRecord(entry)) return [];
+    if (typeof entry.id !== 'string' || !entry.id.trim()) return [];
+    if (!Array.isArray(entry.items) || !entry.items.every(isValidWorkspaceItem)) return [];
+    const items = entry.items;
 
     valid.push({
       id: entry.id,
@@ -119,6 +128,7 @@ export function migrateWorkspace(raw: unknown): WorkspaceMigrationResult {
     if (rawVersion > CURRENT_WORKSPACE_SCHEMA_VERSION) {
       return {
         ok: false,
+        futureVersion: true,
         error: `Desteklenmeyen çalışma alanı sürümü (v${rawVersion}). Eklentiyi güncelleyin.`,
       };
     }
@@ -127,7 +137,7 @@ export function migrateWorkspace(raw: unknown): WorkspaceMigrationResult {
   const sourceVersion = rawVersion ?? 1;
   const projects = normalizeProjects(raw.projects);
   if (projects.length === 0) {
-    return { ok: false, error: 'Çalışma alanı kaydında geçerli proje bulunamadı.' };
+    return { ok: false, error: 'Çalışma alanında geçersiz proje, BOM kalemi veya aday bulundu.' };
   }
 
   const activeProjectId =
@@ -198,27 +208,32 @@ export function createPersistenceQueue<T>(
   let pending: T | null = null;
   let hasPending = false;
 
-  const drain = async (): Promise<void> => {
-    while (hasPending) {
-      const next = pending as T;
-      pending = null;
-      hasPending = false;
-      try {
-        await writer(next);
-      } catch (err) {
-        onError?.(err);
+  const drain = async (first: T): Promise<void> => {
+    let next = first;
+    try {
+      for (;;) {
+        try {
+          await writer(next);
+        } catch (err) {
+          onError?.(err);
+        }
+        if (!hasPending) return;
+        next = pending as T;
+        pending = null;
+        hasPending = false;
       }
+    } finally {
+      inFlight = null;
     }
   };
 
   return {
     enqueue(snapshot: T): Promise<void> {
-      pending = snapshot;
-      hasPending = true;
-      if (!inFlight) {
-        inFlight = drain().finally(() => {
-          inFlight = null;
-        });
+      if (inFlight) {
+        pending = snapshot;
+        hasPending = true;
+      } else {
+        inFlight = Promise.resolve().then(() => drain(snapshot));
       }
       return inFlight;
     },

@@ -27,6 +27,11 @@ const TR = {
   loadingWorkspace: 'Çalışma alanı yükleniyor...',
 
   // BOM Tab
+  quickAdd: "Hızlı ekle",
+  cancelQuickAdd: "İptal",
+  priceHistory: "Fiyat geçmişi",
+  recordObservation: "Gözlemi kaydet",
+  emptyHistory: "Henüz fiyat gözlemi yok.",
   addPartPlaceholder: 'Bileşen ekle (örn. AMS1117 3.3V)',
   add: 'Ekle',
   itemsUnit: 'kalem',
@@ -134,7 +139,7 @@ const TR = {
   backupDesc: 'Tüm projeleri, aday kanıtları ve ayarları JSON olarak dışa aktarın veya geri yükleyin.',
   downloadBackup: 'Yedeği İndir (.json)',
   restoreBackup: 'Yedekten Geri Yükle',
-  privacyNote: "Gizlilik sınırı: Yalnızca parça arama terimleri ve BOM adetleri API'ye gönderilir. Proje dosyaları veya kimlik bilgileri gönderilmez.",
+  privacyNote: "API aramaları sorguları, sepet karşılaştırmaları sorgu ve adetleri gönderir. Gözlemi kaydet işlemi ürün bilgilerini ve fiyat gözlemini seçtiğiniz API’ye gönderir.",
 } as const;
 
 export type I18nKey = keyof typeof TR;
@@ -156,6 +161,11 @@ const EN: Record<I18nKey, string> = {
   tabSettings: 'Settings',
   loadingWorkspace: 'Loading workspace...',
 
+  quickAdd: "Quick add",
+  cancelQuickAdd: "Cancel",
+  priceHistory: "Price history",
+  recordObservation: "Record observation",
+  emptyHistory: "No price observations yet.",
   addPartPlaceholder: 'Add component (e.g. AMS1117 3.3V)',
   add: 'Add',
   itemsUnit: 'items',
@@ -259,7 +269,7 @@ const EN: Record<I18nKey, string> = {
   backupDesc: 'Export or restore all projects, candidate evidence, and settings as JSON.',
   downloadBackup: 'Download Backup (.json)',
   restoreBackup: 'Restore Backup',
-  privacyNote: 'Privacy boundary: Only component search queries and quantities are sent to the API. Project files and credentials never leave the browser.',
+  privacyNote: "API search and cart comparison send queries and quantities. Recording sends product details and the observation to your chosen API.",
 };
 
 const FR: Record<I18nKey, string> = {
@@ -279,6 +289,11 @@ const FR: Record<I18nKey, string> = {
   tabSettings: 'Réglages',
   loadingWorkspace: 'Chargement de l espace...',
 
+  quickAdd: "Ajout rapide",
+  cancelQuickAdd: "Annuler",
+  priceHistory: "Historique des prix",
+  recordObservation: "Enregistrer l’observation",
+  emptyHistory: "Aucune observation de prix.",
   addPartPlaceholder: 'Ajouter un composant (ex. AMS1117 3.3V)',
   add: 'Ajouter',
   itemsUnit: 'articles',
@@ -382,7 +397,7 @@ const FR: Record<I18nKey, string> = {
   backupDesc: 'Exporter ou restaurer tous les projets, candidats et paramètres en JSON.',
   downloadBackup: 'Télécharger (.json)',
   restoreBackup: 'Restaurer',
-  privacyNote: 'Confidentialité : seuls les termes de recherche et quantités sont envoyés à l API.',
+  privacyNote: "La recherche et le panier transmettent les requêtes et quantités. L’enregistrement transmet le produit et son observation à votre API.",
 };
 
 const DE: Record<I18nKey, string> = {
@@ -402,6 +417,11 @@ const DE: Record<I18nKey, string> = {
   tabSettings: 'Setup',
   loadingWorkspace: 'Arbeitsbereich wird geladen...',
 
+  quickAdd: "Schnell hinzufügen",
+  cancelQuickAdd: "Abbrechen",
+  priceHistory: "Preisverlauf",
+  recordObservation: "Beobachtung speichern",
+  emptyHistory: "Noch keine Preisbeobachtungen.",
   addPartPlaceholder: 'Bauteil hinzufügen (z.B. AMS1117 3.3V)',
   add: 'Neu',
   itemsUnit: 'Teile',
@@ -505,7 +525,7 @@ const DE: Record<I18nKey, string> = {
   backupDesc: 'Alle Projekte, Kandidaten und Einstellungen als JSON exportieren oder wiederherstellen.',
   downloadBackup: 'Sicherung laden (.json)',
   restoreBackup: 'Wiederherstellen',
-  privacyNote: 'Datenschutz: Nur Suchbegriffe und Mengen gehen an die API. Projektdateien bleiben lokal.',
+  privacyNote: "Suche und Warenkorb senden Suchbegriffe und Mengen. Beim Speichern werden Produktdaten und die Beobachtung an Ihre API gesendet.",
 };
 
 const ES: Record<I18nKey, string> = {
@@ -525,6 +545,11 @@ const ES: Record<I18nKey, string> = {
   tabSettings: 'Ajustes',
   loadingWorkspace: 'Cargando espacio...',
 
+  quickAdd: "Añadir rápido",
+  cancelQuickAdd: "Cancelar",
+  priceHistory: "Historial de precios",
+  recordObservation: "Guardar observación",
+  emptyHistory: "Aún no hay observaciones de precios.",
   addPartPlaceholder: 'Añadir componente (ej. AMS1117 3.3V)',
   add: 'Añadir',
   itemsUnit: 'piezas',
@@ -628,7 +653,7 @@ const ES: Record<I18nKey, string> = {
   backupDesc: 'Exporta o restaura todos los proyectos, candidatos y ajustes en JSON.',
   downloadBackup: 'Descargar (.json)',
   restoreBackup: 'Restaurar',
-  privacyNote: 'Privacidad: solo se envían términos de búsqueda y cantidades a la API.',
+  privacyNote: "La búsqueda y el carrito envían consultas y cantidades. Al guardar se envían los datos del producto y la observación a tu API.",
 };
 
 const DICT: Record<Locale, Record<I18nKey, string>> = { tr: TR, en: EN, fr: FR, de: DE, es: ES };

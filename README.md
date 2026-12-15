@@ -31,6 +31,8 @@ Türkçe | [English](README.en.md) | [Chrome Web Store](https://chromewebstore.g
 - [Sık Sorulan Sorular](#sık-sorulan-sorular)
 - [Katkı ve Lisans](#katkı-ve-lisans)
 
+**BOM klavye kısayolları** — Satır başlığı odaktayken ↑/↓ ile görünür satırlar arasında, Home/End ile ilk ve son satıra gidin. Enter veya Space ayrıntıları açıp kapatır. Alt+N hızlı ekleme penceresini açar, Enter kaydeder ve Esc kapatır. Aday ayrıntılarındaki fiyat geçmişi ve gözlem kaydı için [API rehberine](docs/robo-api.md) bakın.
+
 ## Ekran Görüntüleri
 
 | Aktif Mağaza Yakalama (`Yakala`) | JSON / KiCad / EasyEDA (`Köprü`) |
@@ -98,12 +100,15 @@ bom-tr/
 ├── public/
 │   ├── icons/                # 16px, 48px, 128px eklenti simgeleri
 │   └── manifest.json         # Minimum izinli Manifest V3 tanımı
+├── scripts/
+│   └── check-cws.mjs         # Chrome Web Store izin, simge ve gizlilik politikası doğrulayıcısı
 ├── site/
 │   ├── .nojekyll             # Jekyll işlemesini devre dışı bırakır
 │   └── index.html            # GitHub Pages tanıtım ve indirme sayfası
 ├── src/
 │   ├── background/
 │   │   ├── index.ts          # Service worker, sağ tık menüsü, rozet ve kademeli sekme açıcı
+│   │   ├── priceHistory.ts   # robo-market-search watchlist API
 │   │   ├── roboApi.ts        # robo-api istemcisi, yanıt doğrulama ve tek/bölünmüş sepet hesabı
 │   │   └── storageKeys.ts    # chrome.storage.local anahtar adları (ana kayıt ve yedek)
 │   ├── content/
@@ -112,6 +117,7 @@ bom-tr/
 │   │   └── parser.ts         # JSON-LD (URI/AggregateOffer), Türkçe fiyat ayrıştırıcı ve stok algılayıcı
 │   ├── shared/
 │   │   ├── bom.ts            # 10 alanlı BomItem tipleri, StockEvidence, aday kanıt ve proje modelleri
+│   │   ├── contract.ts       # robo-market-search ortak Component/Offer/PriceObservation normalleştiricileri
 │   │   ├── exporters.ts      # 10 alanlı JSON, Markdown, CSV ve KiCad/EasyEDA CSV dönüştürücüler
 │   │   ├── i18n.ts           # TR, EN, FR, DE, ES arayüz çeviri sözlüğü
 │   │   ├── messages.ts       # Katmanlar arası mesaj tipleri
@@ -159,7 +165,7 @@ bom-tr/
 | 6 mağaza alan adı | Robotistan, Robolink Market, Robo90, Direnç.net, Motorobit ve Robot Sepeti sayfalarından ürün bilgisi okur. |
 | `http://127.0.0.1/*`, `http://localhost/*` | Yerel `robo-api` sunucusuna bağlanır. Farklı bir LAN veya Tailscale adresi girilirse yalnızca o adres için ayrıca izin istenir. |
 
-`robo-api` servisine yalnızca parça arama terimleri ve BOM adetleri gider. Proje dosyaları, kimlik bilgileri veya ilgisiz sekme içerikleri hiçbir zaman dışarıya gönderilmez.
+Arama ve sepet işlemleri parça sorgularını ve adetleri yapılandırdığınız `robo-api` adresine gönderir. Aday geçmişi bir izleme anahtarı kullanır. Gözlem kaydettiğinizde ürün bilgileri, fiyat, stok, zaman ve eşleşme bilgisi de sunucuya gider.
 
 ## Belgeler
 

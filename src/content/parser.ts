@@ -133,6 +133,8 @@ export interface JsonLdProduct {
   stockStatus: StockStatus;
   availabilitySignal: string | null;
   sku: string | null;
+  mpn: string | null;
+  manufacturer: string | null;
 }
 
 function normalizeSchemaType(value: unknown): string | null {
@@ -271,6 +273,8 @@ export function readJsonLdProduct(doc: Document): JsonLdProduct | null {
       if (!product) continue;
 
       const bestOffer = selectBestOffer(product.offers);
+      const manufacturer = typeof product.manufacturer === 'object' && product.manufacturer !== null &&
+        'name' in product.manufacturer ? product.manufacturer.name : product.manufacturer;
 
       return {
         title: typeof product.name === 'string' ? product.name.trim() : null,
@@ -278,7 +282,9 @@ export function readJsonLdProduct(doc: Document): JsonLdProduct | null {
         currency: bestOffer?.currency ?? null,
         stockStatus: bestOffer?.stockStatus ?? 'unknown',
         availabilitySignal: bestOffer?.availabilitySignal ?? null,
-        sku: typeof product.sku === 'string' ? product.sku.trim() : null,
+        sku: typeof product.sku === 'string' ? product.sku.trim() || null : null,
+        mpn: typeof product.mpn === 'string' ? product.mpn.trim() || null : null,
+        manufacturer: typeof manufacturer === 'string' ? manufacturer.trim() || null : null,
       };
     } catch {
       // Ignore malformed JSON-LD blocks on store pages.

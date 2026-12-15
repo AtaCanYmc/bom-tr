@@ -38,3 +38,24 @@ Varsayılan adres `http://127.0.0.1:8000` değeridir. **Ayar** sekmesinde farkl�
 - Negatif, sıfır veya makul üst sınırın dışındaki fiyatlar reddedilir (`unitPrice: null`).
 - Sunucu yanıtında `observed_at` (veya `observedAt` / `scraped_at` / `updated_at`) varsa adayın `observedAt` alanı olarak korunur; istemcinin yanıtı aldığı zaman `fetchedAt` alanında ayrı saklanır.
 - Stok durumu `stockEvidence` (`source: "robo-api"`, `confidence: "verified" | "unknown"`) ile ilişkilendirilir.
+
+
+## Aday Fiyat Geçmişi
+
+BOM satırının **Detay** bölümünde, adayın **Fiyat geçmişi** düğmesi sunucudaki son 100 gözlemi yükler. **Gözlemi kaydet**, karttaki zaman damgasıyla mevcut kanıtı gönderir ve geçmişi yeniler. Sunucu her izleme listesinde en fazla 50 teklif tutar. `robotsepeti` DOM yakalamalarında kullanılabilir. Upstream izleme listesi `ozdisan` dahil kendi kayıtlı mağazalarını kabul eder.
+
+| İşlem | Uç nokta |
+| --- | --- |
+| Mağaza ve ürün URL’sinden izlenen teklifi bul | `GET /api/v1/watchlist/canonical-offers` |
+| Teklifi oluştur veya mevcut kimliğini al | `POST /api/v1/watchlist/offers` |
+| Adayın gözlemlerini oku veya ekle | `GET/POST /api/v1/watchlist/offers/{id}/observations` |
+
+İstekler API adresine özel, tarayıcı profilinde saklanan rastgele bir `X-Watch-Key` kullanır. Fiyat geçmişi sunucuda kalır. **Ayar → Yedeği indir**, yerel projeleri ve son aday kanıtını içerir. Anahtar ve uzaktaki geçmiş yedeğe dahil edilmez.
+
+Eklenti mağaza kimliklerini ve ürün adreslerini kanonikleştirir. Yerel SKU, `external_product_id` olarak ele alınır. Parça sorgusu varsa açıkça girilmiş MPN’yi kullanır. `PriceObservation` kaydı `offer_id` üzerinden mağazaya bağlanır ve Unix saniyesi, fiyat, para birimi, stok, `source: "bom_tr"`, `match_type` ve varsa `confidence` taşır. Kullanıcı onayı için güven değeri `1` olur. Kaynağın sözleşmesi ve referans uygulaması upstream depodadır. [OpenAPI şeması](https://github.com/AtaCanYmc/robo-market-search/blob/1a579e59c6990f009d5f60e4a229eec98d2f30a4/sdks/typescript/openapi.json)
+
+## Zaman Aşımı ve Yeniden Deneme
+
+Okuma, arama, sepet hesabı ve idempotent teklif kaydı bağlantı hataları, zaman aşımı, HTTP 429 ve 5xx için en fazla iki kez yeniden denenir. İstemci üstel bekleme kullanır, beş saniyeye kadar olan `Retry-After` değerine uyar ve daha uzun süre isterse HTTP hatasını döndürür. Her API işleminin 25 saniyelik ağ süresi sınırı vardır. Mesaj kanalı kesilirse yan panel sağlık, arama, sepet ve geçmiş okuma isteklerini bir kez yeniden gönderir.
+
+Gözlem ekleme çağrısı sunucuda yeni satır oluşturur. Kesinti sonrası **Gözlemi kaydet** düğmesine tekrar basıldığında eklenti önce sunucudaki son kayıtları kontrol eder ve aynı gözlemi bulursa geçmişi gösterir. Sunucu geçmişi son 100 kayıtla sınırladığından bu kontrol de aynı kapsama sahiptir.

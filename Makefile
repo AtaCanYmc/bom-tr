@@ -33,8 +33,10 @@ check-version: ## Verify package.json, manifest.json, and release-please manifes
 	@node -e 'const pkg=require("./package.json").version, man=require("./public/manifest.json").version, rp=require("./.release-please-manifest.json")["."]; if (pkg!==man || pkg!==rp) { console.error("Version mismatch:", {pkg, man, rp}); process.exit(1); } console.log("Versions aligned: v"+pkg);'
 
 verify: check-version typecheck test build ## Run all checks and build
+	npm run check:cws
 
 package: build ## Package dist/ as Chrome Web Store ZIP + SHA256SUMS
+	npm run check:cws -- dist/manifest.json
 	@mkdir -p "$(RELEASE_DIR)"
 	@rm -f "$(ARCHIVE)" "$(SHA_FILE)"
 	@(cd dist && zip -rq "../$(ARCHIVE)" .)

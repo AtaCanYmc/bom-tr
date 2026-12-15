@@ -31,6 +31,8 @@ Manifest V3 Chrome Side Panel extension for managing 10-field `bom-sourcing` Bil
 - [Technical FAQ](#technical-faq)
 - [Governance and License](#governance-and-license)
 
+**BOM keyboard shortcuts** — With a row title focused, use ↑/↓ to move between visible rows and Home/End to jump to the first or last row. Enter or Space toggles details. Alt+N opens Quick add, Enter saves the item, and Escape closes the dialog. See the [API guide](docs/robo-api.md) for candidate price history and recording observations.
+
 ## Screenshots
 
 | Active Store DOM Capture (`Capture`) | JSON / KiCad / EasyEDA (`Bridge`) |
@@ -98,12 +100,15 @@ bom-tr/
 ├── public/
 │   ├── icons/                # 16px, 48px, 128px extension icons
 │   └── manifest.json         # Manifest V3 config with minimum permissions
+├── scripts/
+│   └── check-cws.mjs         # Chrome Web Store manifest permission, icon, and privacy policy checker
 ├── site/
 │   ├── .nojekyll             # Disables Jekyll processing on GitHub Pages
 │   └── index.html            # GitHub Pages landing and download site
 ├── src/
 │   ├── background/
 │   │   ├── index.ts          # Service worker, context menu, badge, staggered tabs
+│   │   ├── priceHistory.ts   # robo-market-search watchlist API
 │   │   ├── roboApi.ts        # robo-api HTTP client, runtime validation, and single vs split cart calculator
 │   │   └── storageKeys.ts    # chrome.storage.local key constants (primary + rolling backup)
 │   ├── content/
@@ -112,6 +117,7 @@ bom-tr/
 │   │   └── parser.ts         # JSON-LD reader (URI/AggregateOffer), Turkish price parser, stock classifier
 │   ├── shared/
 │   │   ├── bom.ts            # 10-field BomItem contract, StockEvidence, candidate evidence, project types
+│   │   ├── contract.ts       # Shared robo-market-search Component/Offer/PriceObservation normalizers
 │   │   ├── exporters.ts      # Pure 10-field JSON, Markdown, CSV, and KiCad/EasyEDA CSV codecs
 │   │   ├── i18n.ts           # TR, EN, FR, DE, ES localization dictionary
 │   │   ├── messages.ts       # Typed extension message contracts
@@ -159,7 +165,7 @@ bom-tr/
 | 6 store hosts | Scoped DOM capture on Robotistan, Robolink Market, Robo90, Direnç.net, Motorobit, and Robot Sepeti. |
 | `http://127.0.0.1/*`, `http://localhost/*` | Connects to a local `robo-api` server. Custom Tailscale/LAN URLs request per-origin permission on click via `optional_host_permissions`. |
 
-Only sanitized component search queries and BOM item quantities are sent to `robo-api`. Project files, credentials, and unrelated page content are never transmitted.
+Search and cart actions send queries and quantities to your configured `robo-api`. Candidate history uses a watchlist key. Recording an observation also sends product details, price, stock, time, and match information.
 
 ## Documentation
 

@@ -17,6 +17,7 @@ import {
   type PageCaptureResult,
   type WorkspaceBomItem,
 } from '../shared/bom';
+import { captureToCandidate } from '../shared/contract';
 import {
   CURRENT_WORKSPACE_SCHEMA_VERSION,
   createPersistenceQueue,
@@ -94,14 +95,12 @@ function createInitialProject(): BomProject {
   };
 }
 
+let persistenceBlocked = false;
+let hydration: Promise<void> | null = null;
 let onPersistError: ((err: unknown) => void) | null = null;
 
 const persistenceQueue = createPersistenceQueue<PersistedWorkspace>(
-  async (payload) => {
-    await storageSet(STORAGE_STATE_KEY, payload);
-    // Keep a rolling last-known-good backup for automatic corruption recovery.
-    await storageSet(STORAGE_BACKUP_KEY, payload);
-  },
+  (payload) => storageSet({ [STORAGE_STATE_KEY]: payload, [STORAGE_BACKUP_KEY]: payload }),
   (err) => {
     onPersistError?.(err);
   },
@@ -117,7 +116,7 @@ function persistAndSyncBadge(
     activeProjectId: state.activeProjectId,
     settings: state.settings,
   };
-  void persistenceQueue.enqueue(payload);
+  if (!persistenceBlocked) void persistenceQueue.enqueue(payload);
 
   const active = state.projects.find((p) => p.id === state.activeProjectId);
   if (active) {
@@ -142,7 +141,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   lastOptimization: null,
   notice: null,
 
-  hydrate: async () => {
+  hydrate: () => hydration ??= (async () => {
     onPersistError = (err) => {
       const msg = err instanceof Error ? err.message : 'Bilinmeyen depolama hatası';
       set({ notice: `Çalışma alanı kaydedilemedi: ${msg}` });
@@ -150,48 +149,43 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
     try {
       const saved = await storageGet<unknown>(STORAGE_STATE_KEY);
-      if (saved !== null) {
-        const primary = migrateWorkspace(saved);
-        if (primary.ok) {
-          set({
-            hydrated: true,
-            projects: primary.workspace.projects,
-            activeProjectId: primary.workspace.activeProjectId,
-            settings: primary.workspace.settings,
-          });
-        } else {
-          // Attempt automatic recovery from last-known-good backup.
-          const backupRaw = await storageGet<unknown>(STORAGE_BACKUP_KEY);
-          const recovered = backupRaw !== null ? migrateWorkspace(backupRaw) : null;
-          if (recovered?.ok) {
-            set({
-              hydrated: true,
-              projects: recovered.workspace.projects,
-              activeProjectId: recovered.workspace.activeProjectId,
-              settings: recovered.workspace.settings,
-              notice: 'Bozuk depolama kaydı algılandı; son sağlam yedekten otomatik kurtarıldı.',
-            });
-          } else {
-            set({
-              hydrated: true,
-              notice: `Depolama kaydı okunamadı (${primary.error}); varsayılan çalışma alanı açıldı.`,
-            });
-          }
-        }
+      const primary = saved === null ? null : migrateWorkspace(saved);
+      const backupRaw = !primary?.ok && !primary?.futureVersion
+        ? await storageGet<unknown>(STORAGE_BACKUP_KEY)
+        : null;
+      const backup = backupRaw === null ? null : migrateWorkspace(backupRaw);
+      const loaded = primary?.ok ? primary : backup?.ok ? backup : null;
+
+      if (loaded) {
+        set({
+          hydrated: true,
+          projects: loaded.workspace.projects,
+          activeProjectId: loaded.workspace.activeProjectId,
+          settings: loaded.workspace.settings,
+          notice: loaded === backup ? 'Son sağlam yedek geri yüklendi.' : null,
+        });
+      } else if (primary || backup) {
+        persistenceBlocked = true;
+        const failure = backup && !backup.ok && backup.futureVersion ? backup : primary ?? backup;
+        set({ hydrated: true, notice: failure && !failure.ok ? failure.error : 'Çalışma alanı kaydı okunamadı.' });
+        return;
       } else {
         set({ hydrated: true });
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Depolama erişim hatası';
+      persistenceBlocked = true;
       set({ hydrated: true, notice: `Depolama yüklenemedi: ${msg}` });
+      return;
     }
 
     await get().consumePendingContextItem();
     const { projects, activeProjectId, settings } = get();
     persistAndSyncBadge({ projects, activeProjectId, settings });
-  },
+  })(),
 
   consumePendingContextItem: async () => {
+    if (persistenceBlocked || !get().hydrated) return;
     const pending = await storageGet<PendingContextPayload>(PENDING_CONTEXT_ITEM_KEY);
     if (!pending) return;
     await storageRemove(PENDING_CONTEXT_ITEM_KEY);
@@ -298,24 +292,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   addItemFromCapture: (capture) => {
     const name = capture.title?.trim() || `${capture.storeName ?? 'Mağaza'} Ürünü`;
-    const candidate: CandidateEvidence | null =
-      capture.supported && capture.url
-        ? {
-            id: `${capture.storeId ?? 'dom'}:${capture.url}`,
-            store: capture.storeId ?? capture.storeName ?? 'unknown',
-            title: name,
-            unitPrice: capture.price,
-            currency: capture.currency,
-            formattedPrice: capture.formattedPrice ?? undefined,
-            url: capture.url,
-            stockStatus: capture.stockStatus,
-            stockEvidence: capture.stockEvidence,
-            sku: capture.sku ?? undefined,
-            observedAt: capture.observedAt,
-            source: 'dom-capture',
-            verifiedByUser: false,
-          }
-        : null;
+    const candidate = captureToCandidate(capture);
 
     const bom: BomItem = {
       raw_name: name,
@@ -323,9 +300,13 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
       quantity: 1,
       status: 'confirmed',
       source_files: [capture.url || 'dom-capture'],
-      constraints: capture.sku ? { sku: capture.sku } : {},
+      constraints: {
+        ...(capture.sku ? { sku: capture.sku } : {}),
+        ...(capture.mpn ? { mpn: capture.mpn } : {}),
+        ...(capture.manufacturer ? { manufacturer: capture.manufacturer } : {}),
+      },
       search_queries: [name],
-      match_confidence: capture.partial ? 'partial' : 'partial',
+      match_confidence: 'partial',
       stock_status: capture.stockStatus,
       notes: capture.partial
         ? `Sayfadan kısmi okuma (${capture.missingFields.join(', ')}); teknik uyumluluk ve fiyat doğrulanmalı.`
@@ -395,15 +376,22 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
 
   attachCandidates: (itemId, incoming) => {
     set((state) => {
+      if (!state.projects.some((project) => project.items.some((item) => item.id === itemId))) return state;
       const projects = state.projects.map((p) => {
-        if (p.id !== state.activeProjectId) return p;
+        if (!p.items.some((item) => item.id === itemId)) return p;
         return {
           ...p,
           updatedAt: new Date().toISOString(),
           items: p.items.map((item) => {
             if (item.id !== itemId) return item;
             const byId = new Map(item.candidates.map((c) => [c.id, c]));
-            for (const c of incoming) byId.set(c.id, c);
+            for (const c of incoming) {
+              const prev = byId.get(c.id);
+              byId.set(c.id, {
+                ...c,
+                verifiedByUser: prev?.verifiedByUser ?? c.verifiedByUser,
+              });
+            }
             return { ...item, candidates: Array.from(byId.values()) };
           }),
         };
@@ -461,6 +449,7 @@ export const useWorkspaceStore = create<WorkspaceState>((set, get) => ({
   },
 
   restoreWorkspaceBackup: (rawJson) => {
+    if (persistenceBlocked) return { ok: false, error: 'Çalışma alanı depolaması yazmaya kapalı.' };
     const parsed = parseWorkspaceBackup(rawJson);
     if (!parsed.ok) {
       set({ notice: parsed.error });

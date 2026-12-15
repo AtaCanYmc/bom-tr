@@ -33,6 +33,7 @@ sequenceDiagram
 - Tüm çoklu proje BOM verileri ve kullanıcı ayarları `chrome.storage.local` altında `bomtr:workspace:v1` anahtarında sürümlü (`schemaVersion: 2`, `updatedAt`) olarak saklanır.
 - `src/shared/workspaceStorage.ts`, eski sürüm (`v1`) kayıtları kayıpsız olarak `v2` yapısına yükseltir; hızlı ardışık güncellemeleri tek bir yazma kuyruğunda (`createPersistenceQueue`) sıralar ve yazma hatalarını kullanıcı bildirimine aktarır.
 - Her başarılı kayıtta son sağlam durum `bomtr:workspace:backup:v1` anahtarına kopyalanır; ana kayıt bozulduğunda `hydrate()` yedekten otomatik kurtarma yapar. Kullanıcılar **Ayar** sekmesinden tüm çalışma alanını `.json` olarak indirip geri yükleyebilir.
+- Daha yeni bir şema veya kurtarılamayan kayıt algılandığında panel yazmayı durdurur ve durumu bildirir. Adayın son fiyat ve stok kanıtı çalışma alanında, geçmiş gözlemler sunucudaki izleme listesinde saklanır. [robo-api entegrasyonu](robo-api.md)
 - Sağ tık menüsünden (`bomtr-add-to-bom`) yakalanan seçili metin veya mağaza ürünü `bomtr:pending-context-item:v1` anahtarına yazılır, ikon rozeti `+1` ile güncellenir ve Side Panel açıldığında tüketilir.
 
 ## İzole DOM Adaptörleri ve Hata Toleransı

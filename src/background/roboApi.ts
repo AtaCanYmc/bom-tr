@@ -8,11 +8,16 @@ import {
   type StockStatus,
   type StoreCartBreakdown,
 } from '../shared/bom.ts';
+import { normalizeSharedStoreId } from '../shared/contract.ts';
 import { STORES, normalizeStoreId, sanitizeHttpUrl } from '../shared/stores.ts';
 
-const REQUEST_TIMEOUT_MS = 12_000;
+const REQUEST_TIMEOUT_MS = 7_000;
+const OPERATION_TIMEOUT_MS = 25_000;
 const HEALTH_TIMEOUT_MS = 4_000;
 const MAX_REASONABLE_PRICE = 10_000_000;
+const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_RETRY_BASE_MS = 250;
+const MAX_RETRY_DELAY_MS = 5_000;
 
 export function normalizeBaseUrl(rawUrl: string): string {
   const trimmed = rawUrl.trim().replace(/\/+$/, '');
@@ -23,26 +28,65 @@ export function normalizeBaseUrl(rawUrl: string): string {
   return parsed.origin + parsed.pathname.replace(/\/+$/, '');
 }
 
-async function fetchJsonWithTimeout(
+export interface FetchJsonResult {
+  status: number;
+  data: unknown;
+  jsonValid: boolean;
+  retryAfterMs: number | null;
+}
+
+export interface RetryOptions {
+  maxRetries?: number;
+  baseDelayMs?: number;
+  fetchImpl?: typeof fetch;
+  sleepImpl?: (ms: number) => Promise<void>;
+}
+
+export function parseRetryAfterMs(headerValue: string | null, nowMs = Date.now()): number | null {
+  if (!headerValue) return null;
+  const trimmed = headerValue.trim();
+  if (!trimmed) return null;
+
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const seconds = Number.parseFloat(trimmed);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.round(seconds * 1000);
+    }
+  }
+
+  const parsedDate = Date.parse(trimmed);
+  if (Number.isFinite(parsedDate)) {
+    const delta = parsedDate - nowMs;
+    if (delta > 0) {
+      return delta;
+    }
+    return 0;
+  }
+  return null;
+}
+
+export async function fetchJsonWithTimeout(
   url: string,
   init: RequestInit,
   timeoutMs: number,
-): Promise<{ status: number; data: unknown; jsonValid: boolean }> {
+  fetchImpl: typeof fetch = fetch,
+): Promise<FetchJsonResult> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(url, {
+    const response = await fetchImpl(url, {
       ...init,
-      signal: controller.signal,
+      signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
       headers: {
         Accept: 'application/json',
         ...(init.body ? { 'Content-Type': 'application/json' } : {}),
         ...(init.headers ?? {}),
       },
     });
+    const retryAfterMs = parseRetryAfterMs(response.headers?.get?.('retry-after') ?? null);
     const text = await response.text();
     let data: unknown = null;
-    let jsonValid = true;
+    let jsonValid = Boolean(text);
     if (text) {
       try {
         data = JSON.parse(text);
@@ -51,16 +95,48 @@ async function fetchJsonWithTimeout(
         jsonValid = false;
       }
     }
-    return { status: response.status, data, jsonValid };
+    return { status: response.status, data, jsonValid, retryAfterMs };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status <= 599);
+}
+
+export async function fetchJsonWithRetry(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  options: RetryOptions = {},
+): Promise<FetchJsonResult> {
+  const maxRetries = options.maxRetries ?? DEFAULT_MAX_RETRIES;
+  const baseDelayMs = options.baseDelayMs ?? DEFAULT_RETRY_BASE_MS;
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const sleepImpl =
+    options.sleepImpl ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+
+  for (let attempt = 0; ; attempt += 1) {
+    init.signal?.throwIfAborted();
+    let delayMs = Math.min(MAX_RETRY_DELAY_MS, baseDelayMs * 2 ** attempt);
+    try {
+      const res = await fetchJsonWithTimeout(url, init, timeoutMs, fetchImpl);
+      if (!isRetryableStatus(res.status) || attempt >= maxRetries) return res;
+      if (res.retryAfterMs !== null) delayMs = res.retryAfterMs;
+      if (delayMs > MAX_RETRY_DELAY_MS) return res;
+    } catch (err) {
+      const transient = err instanceof TypeError || (err instanceof Error && err.name === 'AbortError');
+      if (!transient || attempt >= maxRetries || init.signal?.aborted) throw err;
+    }
+    await sleepImpl(delayMs);
   }
 }
 
 function parseIsoTimestamp(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const trimmed = value.trim();
-  if (!trimmed) return null;
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed)) return null;
   const ms = Date.parse(trimmed);
   return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
 }
@@ -96,7 +172,7 @@ export function mapProductToCandidate(
   if (!title || !url) return null;
 
   const storeRaw = typeof raw.store === 'string' ? raw.store.trim() : '';
-  const normalizedStore = storeRaw ? (normalizeStoreId(storeRaw) ?? storeRaw) : 'unknown';
+  const normalizedStore = storeRaw ? (normalizeSharedStoreId(storeRaw) ?? storeRaw) : 'unknown';
 
   const price =
     typeof raw.price === 'number' &&
@@ -115,19 +191,15 @@ export function mapProductToCandidate(
 
   let stockStatus: StockStatus = 'unknown';
   let stockConfidence: StockEvidence['confidence'] = 'unknown';
-  if (typeof raw.in_stock === 'boolean') {
-    stockStatus = raw.in_stock ? 'in_stock' : 'out_of_stock';
-    stockConfidence = 'verified';
-  } else if (
-    typeof raw.stock_status === 'string' &&
-    (STOCK_STATUSES as readonly string[]).includes(raw.stock_status)
-  ) {
+  if (typeof raw.stock_status === 'string' && (STOCK_STATUSES as readonly string[]).includes(raw.stock_status)) {
     stockStatus = raw.stock_status as StockStatus;
-    stockConfidence = stockStatus === 'unknown' ? 'unknown' : 'verified';
+  } else if (typeof raw.in_stock === 'boolean' && raw.stock_confirmed !== false) {
+    stockStatus = raw.in_stock ? 'in_stock' : 'out_of_stock';
   }
+  if (stockStatus !== 'unknown') stockConfidence = raw.stock_confirmed === false ? 'inferred' : 'verified';
 
   const currencyRaw = typeof raw.currency === 'string' ? raw.currency.trim().toUpperCase() : '';
-  const currency = /^[A-Z]{2,5}$/.test(currencyRaw) ? currencyRaw : 'TRY';
+  const currency = currencyRaw !== 'TL' && /^[A-Z]{2,6}$/.test(currencyRaw) ? currencyRaw : 'TRY';
 
   return {
     id: `${normalizedStore}:${url}`,
@@ -156,14 +228,15 @@ export async function checkApiHealth(apiBaseUrl: string): Promise<ApiHealthStatu
   const checkedAt = new Date().toISOString();
   try {
     const base = normalizeBaseUrl(apiBaseUrl);
+    const signal = AbortSignal.timeout(OPERATION_TIMEOUT_MS);
     for (const path of ['/api/v1/health', '/health']) {
-      const { status, data, jsonValid } = await fetchJsonWithTimeout(
+      const { status, data, jsonValid } = await fetchJsonWithRetry(
         `${base}${path}`,
-        { method: 'GET' },
+        { method: 'GET', signal },
         HEALTH_TIMEOUT_MS,
       );
       if (status >= 200 && status < 300) {
-        if (!jsonValid || typeof data !== 'object' || data === null) {
+        if (!jsonValid || typeof data !== 'object' || data === null || Array.isArray(data)) {
           return { online: false, checkedAt, error: 'Sağlık ucu geçersiz JSON yanıtı döndürdü.' };
         }
         const obj = data as Record<string, unknown>;
@@ -195,13 +268,14 @@ export async function searchComponent(
   }
 
   const base = normalizeBaseUrl(apiBaseUrl);
-  const fetchedAt = new Date().toISOString();
+  const signal = AbortSignal.timeout(OPERATION_TIMEOUT_MS);
 
   // Primary endpoint in robo-market-search >=1.10; falls back to GET /api/v1/search?q=.
-  let res = await fetchJsonWithTimeout(
+  let res = await fetchJsonWithRetry(
     `${base}/api/v1/search`,
     {
       method: 'POST',
+      signal,
       body: JSON.stringify({
         query,
         limit,
@@ -214,9 +288,9 @@ export async function searchComponent(
   );
 
   if (res.status === 404 || res.status === 405) {
-    res = await fetchJsonWithTimeout(
+    res = await fetchJsonWithRetry(
       `${base}/api/v1/search?q=${encodeURIComponent(query)}&limit=${limit}`,
-      { method: 'GET' },
+      { method: 'GET', signal },
       REQUEST_TIMEOUT_MS,
     );
   }
@@ -228,6 +302,7 @@ export async function searchComponent(
     throw new Error('Arama API geçerli JSON yanıtı döndürmedi.');
   }
 
+  const fetchedAt = new Date().toISOString();
   const rawList = extractSearchProductList(res.data);
   const candidates = rawList
     .map((item) => mapProductToCandidate(item, fetchedAt))
@@ -429,6 +504,7 @@ export async function optimizeCart(
   }
 
   const base = normalizeBaseUrl(apiBaseUrl);
+  const signal = AbortSignal.timeout(OPERATION_TIMEOUT_MS);
   const queries = cleanItems.map((i) => i.query);
   const quantities = Object.fromEntries(cleanItems.map((i) => [i.query, i.quantity]));
 
@@ -438,10 +514,11 @@ export async function optimizeCart(
   // Try documented /api/v1/cart/optimize first, then robo-api 1.10's /api/v1/optimize.
   for (const endpoint of ['/api/v1/cart/optimize', '/api/v1/optimize']) {
     try {
-      const res = await fetchJsonWithTimeout(
+      const res = await fetchJsonWithRetry(
         `${base}${endpoint}`,
         {
           method: 'POST',
+          signal,
           body: JSON.stringify({ items: queries, quantities }),
         },
         REQUEST_TIMEOUT_MS,
@@ -466,10 +543,11 @@ export async function optimizeCart(
   // Enrich candidates via /api/v1/search/batch when API is up so we always have per-store URLs and totals.
   const mergedCandidates: Record<string, CandidateEvidence[]> = { ...localCandidatesByQuery };
   try {
-    const batchRes = await fetchJsonWithTimeout(
+    const batchRes = await fetchJsonWithRetry(
       `${base}/api/v1/search/batch`,
       {
         method: 'POST',
+        signal,
         body: JSON.stringify({ queries: queries.slice(0, 20), limit: 5 }),
       },
       REQUEST_TIMEOUT_MS,

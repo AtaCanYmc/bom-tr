@@ -20,14 +20,14 @@ Milestones are grouped by release target. Scope is constrained to verifiable eng
 
 ## v0.3.0 — Reliability, Schema Versioning & Shared API Contract (P0)
 
-- [ ] Historical price observation log per candidate wired to the shared `robo-market-search` `PriceObservation` API (recording store, timestamp, and match confidence instead of maintaining a duplicate price database).
-- [ ] Keyboard navigation shortcuts inside the Side Panel BOM table and quick-add modal.
-- [ ] Chrome Web Store publishing pipeline with automated privacy policy and permission checks.
+- [x] Candidate price history reads and records server-side `PriceObservation` entries by watchlist offer ID, including timestamp, stock, and match information.
+- [x] Keyboard navigation for BOM rows and the quick-add dialog.
+- [x] Chrome Web Store API v2 publishing workflow with automated privacy and manifest permission checks.
 - [x] **[BT-01] Workspace schema versioning & migration**: Added `schemaVersion: 2` (`src/shared/workspaceStorage.ts`), lossless v1→v2 migration, and corrupt/future-version guards on load.
 - [x] **[BT-02] Automated JSON backup, write queue & restore**: Serialized persistence queue (`createPersistenceQueue`), rolling backup key with automatic corruption recovery (`src/sidepanel/store.ts`), and JSON workspace backup/restore in **Settings**.
-- [ ] **[BT-03] API retry, timeout & MV3 lifecycle resilience**: Runtime API response/price/timestamp validation is implemented in `src/background/roboApi.ts`; structured 429/5xx retry/backoff and idempotent MV3 Service Worker recovery remain pending.
+- [x] **[BT-03] API retry, timeout & MV3 lifecycle resilience**. Bounded 429/5xx retries, request and operation timeouts, and replay of safe operations after an interrupted worker response.
 - [x] **Price, JSON-LD & stock evidence validation**: Fixed Turkish thousands/decimal price parsing, expanded JSON-LD (`https://schema.org/Product`, `AggregateOffer`, multi-offer selection), added `StockEvidence` (`json-ld` / `dom-control` / `dom-text`), and JSON-LD vs DOM price conflict detection (`src/content/parser.ts`, `src/content/adapters.ts`).
-- [ ] **Shared `Component` / `Offer` / `PriceObservation` contract**: Normalize browser DOM captures to the shared OpenAPI contract and centralized store IDs used with `robo-market-search`.
+- [x] **Shared `Component` / `Offer` / `PriceObservation` contract**. Canonical store IDs and offer fields normalize browser captures before watchlist requests. Explicit component attributes use upstream field names and SI units.
 
 ## v0.4.0 — BOM Intelligence, Sync & Comparison (P1)
 

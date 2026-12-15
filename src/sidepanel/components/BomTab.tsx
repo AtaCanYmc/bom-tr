@@ -10,7 +10,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BOM_STATUSES,
   MATCH_CONFIDENCES,
@@ -26,6 +26,7 @@ import { t } from '../../shared/i18n';
 import { buildFallbackSearchUrls, sanitizeHttpUrl } from '../../shared/stores';
 import { sendBackgroundMessage } from '../chromeBridge';
 import { useWorkspaceStore } from '../store';
+import { CandidateHistory } from './CandidateHistory';
 
 function getStatusStyle(status: BomStatus): React.CSSProperties {
   if (status === 'confirmed') {
@@ -105,6 +106,21 @@ export function BomTab() {
   const [searchingId, setSearchingId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  const quickAdd = useRef<HTMLDialogElement>(null);
+  const quickAddTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing ||
+        !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        event.code !== 'KeyN' || quickAdd.current?.open) return;
+      event.preventDefault();
+      quickAdd.current?.showModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const project = projects.find((p) => p.id === activeProjectId);
   if (!project) return null;
 
@@ -133,7 +149,7 @@ export function BomTab() {
     e.preventDefault();
     if (!newPartName.trim()) return;
     addItem(createEmptyBomItem(newPartName));
-    setNewPartName('');
+    quickAdd.current?.close();
   };
 
   const handleApiSearch = async (item: WorkspaceBomItem) => {
@@ -179,24 +195,49 @@ export function BomTab() {
 
   return (
     <div className="space-y-3">
-      <form onSubmit={handleQuickAdd} className="flex gap-1.5">
-        <input
-          type="text"
-          value={newPartName}
-          onChange={(e) => setNewPartName(e.target.value)}
-          aria-label={t(loc, 'addPartPlaceholder')}
-          placeholder={t(loc, 'addPartPlaceholder')}
-          className="wb-input flex-1 px-2.5 py-2 text-xs"
-        />
-        <button
-          type="submit"
-          disabled={!newPartName.trim()}
-          className="wb-btn-primary inline-flex items-center gap-1 px-3 py-2 text-xs"
-        >
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          {t(loc, 'add')}
-        </button>
-      </form>
+      <button
+        ref={quickAddTrigger}
+        type="button"
+        aria-keyshortcuts="Alt+N"
+        title="Alt+N"
+        onClick={() => quickAdd.current?.showModal()}
+        className="wb-btn-primary inline-flex items-center gap-1 px-3 py-2 text-xs"
+      >
+        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+        {t(loc, 'quickAdd')}
+      </button>
+      <dialog
+        ref={quickAdd}
+        aria-labelledby="quick-add-heading"
+        onClose={() => {
+          setNewPartName('');
+          quickAddTrigger.current?.focus();
+        }}
+        className="wb-card fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md p-3 text-[var(--text-primary)] backdrop:bg-black/50"
+      >
+        <form onSubmit={handleQuickAdd} className="space-y-2">
+          <h2 id="quick-add-heading" className="text-sm font-semibold">{t(loc, 'quickAdd')}</h2>
+          <input
+            type="text"
+            autoFocus
+            required
+            value={newPartName}
+            onChange={(e) => setNewPartName(e.target.value)}
+            aria-label={t(loc, 'addPartPlaceholder')}
+            placeholder={t(loc, 'addPartPlaceholder')}
+            className="wb-input w-full px-2.5 py-2 text-xs"
+          />
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => quickAdd.current?.close()}
+              className="wb-btn-secondary px-2 py-1 text-xs">
+              {t(loc, 'cancelQuickAdd')}
+            </button>
+            <button type="submit" disabled={!newPartName.trim()} className="wb-btn-primary px-2 py-1 text-xs">
+              {t(loc, 'add')}
+            </button>
+          </div>
+        </form>
+      </dialog>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-2 text-[var(--text-muted)]">
@@ -256,7 +297,22 @@ export function BomTab() {
         </div>
       )}
 
-      <div className="space-y-2">
+      <div className="space-y-2" onKeyDown={(event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          !(event.target instanceof HTMLButtonElement) || !event.target.hasAttribute('data-bom-row')) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-bom-row]'));
+        const current = rows.indexOf(event.target);
+        const index = ({
+          ArrowUp: Math.max(0, current - 1),
+          ArrowDown: Math.min(rows.length - 1, current + 1),
+          Home: 0,
+          End: rows.length - 1,
+        } as Record<string, number | undefined>)[event.key];
+        if (index !== undefined) {
+          event.preventDefault();
+          rows[index]?.focus();
+        }
+      }}>
         {visibleItems.map((entry) => {
           const { bom } = entry;
           const highlighted = isAttention(entry);
@@ -280,6 +336,8 @@ export function BomTab() {
                   <button
                     type="button"
                     onClick={() => setExpandedId(expanded ? null : entry.id)}
+                    data-bom-row
+                    aria-keyshortcuts="ArrowUp ArrowDown Home End"
                     aria-expanded={expanded}
                     className="text-left text-[13px] font-semibold leading-snug text-[var(--text-primary)] hover:text-[var(--accent)]"
                   >
@@ -564,6 +622,7 @@ export function BomTab() {
                                 </button>
                               </div>
                             </div>
+                            <CandidateHistory key={settings.apiBaseUrl} candidate={cand} bom={bom} settings={settings} />
                           </div>
                         );
                       })}

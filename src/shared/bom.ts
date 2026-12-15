@@ -139,6 +139,8 @@ export interface PageCaptureResult {
   stockEvidence?: StockEvidence;
   priceConflict?: string;
   sku: string | null;
+  mpn?: string;
+  manufacturer?: string;
   observedAt: string;
   partial: boolean;
   missingFields: string[];

@@ -1,3 +1,4 @@
+import { sendWithWorkerRecovery } from '../shared/messageRecovery';
 import type { BackgroundRequest, BackgroundResponse } from '../shared/messages';
 
 export function isExtensionRuntime(): boolean {
@@ -14,15 +15,7 @@ export async function sendBackgroundMessage(
       offline: true,
     };
   }
-  try {
-    return (await chrome.runtime.sendMessage(request)) as BackgroundResponse;
-  } catch (err) {
-    return {
-      ok: false,
-      error: err instanceof Error ? err.message : 'Arka plan servisi yanıt vermedi.',
-      offline: true,
-    };
-  }
+  return sendWithWorkerRecovery(request, (message) => chrome.runtime.sendMessage(message));
 }
 
 export async function storageGet<T>(key: string): Promise<T | null> {
@@ -39,12 +32,14 @@ export async function storageGet<T>(key: string): Promise<T | null> {
   }
 }
 
-export async function storageSet(key: string, value: unknown): Promise<void> {
+export async function storageSet(values: Record<string, unknown>): Promise<void> {
   if (isExtensionRuntime() && chrome.storage?.local) {
-    await chrome.storage.local.set({ [key]: value });
+    await chrome.storage.local.set(values);
     return;
   }
-  window.localStorage.setItem(key, JSON.stringify(value));
+  for (const [key, value] of Object.entries(values)) {
+    window.localStorage.setItem(key, JSON.stringify(value));
+  }
 }
 
 export async function storageRemove(key: string): Promise<void> {

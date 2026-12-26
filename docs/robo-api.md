@@ -39,7 +39,6 @@ Varsayılan adres `http://127.0.0.1:8000` değeridir. **Ayar** sekmesinde farkl�
 - Sunucu yanıtında `observed_at` (veya `observedAt` / `scraped_at` / `updated_at`) varsa adayın `observedAt` alanı olarak korunur; istemcinin yanıtı aldığı zaman `fetchedAt` alanında ayrı saklanır.
 - Stok durumu `stockEvidence` (`source: "robo-api"`, `confidence: "verified" | "unknown"`) ile ilişkilendirilir.
 
-
 ## Aday Fiyat Geçmişi
 
 BOM satırının **Detay** bölümünde, adayın **Fiyat geçmişi** düğmesi sunucudaki son 100 gözlemi yükler. **Gözlemi kaydet**, karttaki zaman damgasıyla mevcut kanıtı gönderir ve geçmişi yeniler. Sunucu her izleme listesinde en fazla 50 teklif tutar. `robotsepeti` DOM yakalamalarında kullanılabilir. Upstream izleme listesi `ozdisan` dahil kendi kayıtlı mağazalarını kabul eder.

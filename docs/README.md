@@ -8,6 +8,7 @@
 
 | Belge | Kapsam |
 | :--- | :--- |
+| [Kullanım Kılavuzu](getting-started.md) ([English](getting-started.en.md)) | İlk listeden sepete adım adım kullanım, klavye kısayolları, yedekleme ve sorun giderme. |
 | [Mimari ve Mesaj Akışı](architecture.md) | MV3 katmanları, Service Worker, `chrome.storage.local`, izole 6 mağaza DOM adaptörleri ve kademeli sekme açma. |
 | [10 Alanlı BOM Sözleşmesi](bom-contract.md) | `bom-sourcing` şeması, çalışma alanı aday kanıtlarının ayrıştırılması, onay kilidi ve dışa aktarım biçimleri. |
 | [robo-api ve Offline Fallback](robo-api.md) | REST uç noktaları, tek/bölünmüş sepet hesabı, Tailscale/LAN origin izni ve 6 mağaza `?q=` araması. |
@@ -23,9 +24,3 @@
 | [CHROMEWEBSTORE.md](../CHROMEWEBSTORE.md) | Chrome Web Store mağaza metinleri, izin gerekçeleri ve görsel kontrol listesi. |
 | [CHANGELOG.md](../CHANGELOG.md) | Sürümlere göre değişiklik günlüğü. |
 | [LICENSE](../LICENSE) | MIT lisans metni. |
-
-## Görseller
-
-| Yakalama | Köprü | Ayarlar |
-| :---: | :---: | :---: |
-| ![Yakala](assets/screenshot-capture.jpg) | ![Köprü](assets/screenshot-bridge.jpg) | ![Ayar](assets/screenshot-settings.jpg) |

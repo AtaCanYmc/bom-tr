@@ -2,7 +2,7 @@
 
 Milestones are grouped by release target. Scope is constrained to verifiable engineering deliverables.
 
-## v0.1.0 (Current)
+## v0.1.0 (Released)
 
 - Manifest V3 Chrome Side Panel workspace built with React 19, TypeScript, Tailwind CSS, and Zustand.
 - Strict 10-field `bom-sourcing` JSON validator and pure JSON, Markdown, and CSV exporters.

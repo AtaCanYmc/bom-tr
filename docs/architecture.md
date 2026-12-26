@@ -51,3 +51,24 @@ Seçiciler eşleşmezse uydurma değer üretilmez. Eksik alanlar `null` veya `un
 ## Kontrollü Toplu Sekme Açma
 
 `OPEN_TABS_STAGGERED` mesajı yalnızca `http:` ve `https:` şemalarını kabul eder, tek seferde en fazla `12` sekme açar ve sekmeler arasında yapılandırılabilir gecikme (`150 ms` ile `2000 ms` arası, varsayılan `350 ms`) uygular.
+
+## Kaynak Haritası
+
+| Yol | Sorumluluk |
+| :--- | :--- |
+| `src/sidepanel/` | React arayüzü, beş sekme ve kalıcı Zustand deposu |
+| `src/background/index.ts` | Mesaj yönlendirme, sağ tık menüsü, rozet ve kademeli sekme açma |
+| `src/background/roboApi.ts` | API istemcisi, yanıt doğrulama ve sepet hesabı (`computeCartScenarios`) |
+| `src/background/priceHistory.ts` | İzleme listesi ve fiyat gözlemleri |
+| `src/content/adapters.ts` | Altı mağazanın DOM adaptörleri |
+| `src/content/parser.ts` | JSON-LD, Türkçe fiyat ve stok ayrıştırma |
+| `src/shared/bom.ts` | BOM, aday kanıtı ve proje tipleri |
+| `src/shared/stores.ts` | Mağaza tanımları, kargo varsayılanları ve arama adresleri |
+| `src/shared/validator.ts` | 10 alanlı JSON doğrulaması |
+| `src/shared/exporters.ts` | JSON, Markdown, CSV, KiCad ve EasyEDA dönüşümleri |
+| `src/shared/workspaceStorage.ts` | Sürüm geçişi, yazma kuyruğu ve yedekleme |
+| `tests/` | Birim testleri ve altı mağazanın HTML örnekleri |
+| `site/` | GitHub Pages sitesi. Derleme adımı yoktur. |
+| `scripts/` | Chrome Web Store denetimi ve yayını |
+
+`site/site.js` içindeki örnek sepet, kargo varsayılanlarını `src/shared/stores.ts` dosyasından kopyalar. Bu değerler değişirse ikisini birlikte güncelleyin.
